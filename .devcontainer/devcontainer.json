@@ -1,0 +1,26 @@
+{
+    "customizations": {
+        "vscode": {
+            "extensions": [
+                "ms-python.python"
+            ]
+        }
+    },
+    "forwardPorts": [
+        7860
+    ],
+    "hostRequirements": {
+        "cpus": 4,
+        "memory": "8gb",
+        "storage": "32gb"
+    },
+    "image": "mcr.microsoft.com/devcontainers/python:3.12",
+    "name": "Clip Pro",
+    "portsAttributes": {
+        "7860": {
+            "label": "Clip Pro UI",
+            "onAutoForward": "openPreview"
+        }
+    },
+    "postCreateCommand": "sudo apt-get update && sudo apt-get install -y ffmpeg fonts-montserrat && pip install --upgrade pip && pip install -r requirements.txt"
+}
