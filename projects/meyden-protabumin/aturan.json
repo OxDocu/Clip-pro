@@ -1,0 +1,29 @@
+{
+  "larangan": [
+    {
+      "kode": "sebut_angka",
+      "pesan": "Dilarang menyebutkan angka di dalam video"
+    },
+    {
+      "kode": "overclaim",
+      "pesan": "Dilarang overclaim"
+    }
+  ],
+  "peringatan": [],
+  "do": [],
+  "dont": [],
+  "produk_masuk_maks_detik": 30,
+  "produk_wajib_dibahas": true,
+  "hashtags": [
+    "#KapsulIkanGabus",
+    "#ProtaBuminCareos",
+    "#SuplemenIkanGabus",
+    "#VitaminPascaMelahirkan"
+  ],
+  "tags": [],
+  "produk": {
+    "nama": "ProtaBumin Careos",
+    "link": "",
+    "wajib_disebut": true
+  }
+}

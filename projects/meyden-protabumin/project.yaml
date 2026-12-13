@@ -1,0 +1,24 @@
+nama: "MEYDEN - PROTABUMIN CAREOS (KERANJANG KUNING)"
+platform: [tiktok]
+bahasa: id
+
+sumber:
+  - nama: "Materi Meyden ProtaBumin"
+    url: "https://zodia.mybati.co.id/index.php/s/Z5GfGA5548QHS8b"
+    wajib: true
+    gabung: true
+
+brief:
+  file: brief.txt
+  url: ""
+
+posting:
+  hashtags: ["#SuplemenIkanGabus", "#KapsulIkanGabus",
+             "#VitaminPascaMelahirkan", "#ProtaBuminCareos"]
+  tags: []
+  produk:
+    nama: "ProtaBumin Careos"
+    link: ""
+    wajib_disebut: true
+
+aset: []

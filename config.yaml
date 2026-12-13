@@ -1,0 +1,86 @@
+﻿clip:
+  duration: 45
+  min_duration: 30
+  max_duration: 60
+  tolerance: 5
+  context_before: 5
+  max_clips: 5
+whisper:
+  model: base
+  language: id
+  beam_size: 5
+  vad_filter: true
+  initial_prompt: 'Video tutorial bahasa Indonesia. Istilah umum: AI, ChatGPT, TikTok,
+    YouTube, affiliate, monetisasi, bisnis online, konten kreator, viral, algoritma,
+    engagement, clickbait, hooks, call to action.'
+output:
+  width: 1080
+  height: 1920
+  font: Montserrat Black
+  font_size: 90
+  font_color: '&H00FFFFFF'
+  outline_color: '&H00000000'
+  outline_size: 6
+  margin_vertical: 400
+keywords:
+  rahasia: 10
+  jangan lupa: 10
+  penting: 10
+  100 juta: 9
+  miliar: 9
+  tips: 8
+  trik: 8
+  hack: 8
+  cara gampang: 7
+  cara cepat: 7
+  gratis: 6
+  sukses: 6
+  gagal: 6
+  pengen kaya: 6
+  dapet duit: 6
+  kesimpulan: 5
+  intinya: 5
+  kuncinya: 5
+  tips pertama: 6
+  tips kedua: 6
+  hal penting: 7
+  poin penting: 8
+  kesimpulan akhir: 7
+  langkah pertama: 6
+hook:
+  enabled: true
+  duration: 5
+  text_source: transcript
+  text_manual: ''
+  apply_to: all
+  font_size: 80
+  font_color: '&H0000FFFF'
+  outline_color: '&H00000000'
+  outline_size: 4
+  position: 2
+  margin_top: 590
+  box_enabled: true
+  box_color: '&H80000000'
+  box_padding: 20
+  save_title: true
+# Gemini (opsional) â€” memperkaya analisa brief: angle wajib, keyword
+# persona, tujuan, CTA. Tanpa api_key app tetap jalan offline penuh.
+# api_key bisa juga dari environment GEMINI_API_KEY (menimpa nilai di
+# sini); model bisa dari GEMINI_MODEL.
+gemini:
+  enabled: true
+  api_key: ""
+  model: gemini-flash-latest
+dictionary:
+  enabled: true
+  auto_log: true
+  min_frequency: 2
+  path: dictionary/kamus.json
+reframe:
+  enabled: true
+  smoothing:
+    alpha: 0.6
+    deadzone_px: 15
+  engine: single
+  tracking: single
+  sample_fps: 10

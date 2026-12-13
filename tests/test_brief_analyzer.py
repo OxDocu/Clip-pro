@@ -1,0 +1,49 @@
+import unittest
+
+import brief_analyzer
+import segment_selector
+
+
+class TestBriefAnalyzer(unittest.TestCase):
+    def test_extracts_campaign_product_and_hook_requirements(self):
+        brief = """
+Durasi konten: 15-90 detik
+HOOK WAJIB
+"Niken Salindry, sinden cilik yang sudah manggung sejak kelas 2 SD."
+Pembahasan produk harus ada di bagian akhir video dengan durasi minimal 6-10 detik.
+Tampilkan produk yang sesuai pembahasan: Ozzaskin Level Up Whitening Sunscreen SPF 40 PA+++ dan/atau Ozzaskin Glow Set Whitening Spray 5 in 1. Jangan hard sell atau menambahkan klaim produk di luar materi.
+DILARANG menggunakan AI/Opus Clip editing software.
+"""
+
+        rules = brief_analyzer.analisa_pola(brief)
+
+        self.assertEqual(rules["durasi_detik"], {"min": 15, "maks": 90})
+        self.assertTrue(rules["produk_wajib_dibahas"])
+        self.assertEqual(rules["produk_posisi"], "akhir")
+        self.assertEqual(rules["produk_durasi_detik"], {"min": 6, "maks": 10})
+        self.assertEqual(
+            rules["produk_nama"],
+            [
+                "Ozzaskin Level Up Whitening Sunscreen SPF 40 PA+++",
+                "Ozzaskin Glow Set Whitening Spray 5 in 1",
+            ])
+        self.assertEqual(
+            rules["hook_wajib"],
+            "Niken Salindry, sinden cilik yang sudah manggung sejak kelas 2 SD.")
+        self.assertEqual(rules["peringatan"][0]["kode"], "larangan_ai")
+        product_keywords = segment_selector.kata_kunci_produk(rules)
+        self.assertIn(
+            "ozzaskin level up whitening sunscreen spf 40 pa+++".split(),
+            product_keywords)
+
+    def test_extracts_products_from_bullet_section(self):
+        rules = brief_analyzer.analisa_pola(
+            "Produk yang ditampilkan:\n"
+            "- Produk Pertama.\n"
+            "- Produk Kedua.\n")
+
+        self.assertEqual(rules["produk_nama"], ["Produk Pertama", "Produk Kedua"])
+
+
+if __name__ == "__main__":
+    unittest.main()
