@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """
 ClipForge - Auto video cutter & reframer 16:9 -> 9:16
 """
@@ -57,7 +57,7 @@ def load_runtime_config(args):
 
     if args.no_probe:
         if user_cfg_path.exists():
-            with open(user_cfg_path, "r") as f:
+            with open(user_cfg_path, "r", encoding="utf-8") as f:
                 return yaml.safe_load(f) or {}
         return {}
 
@@ -67,14 +67,14 @@ def load_runtime_config(args):
 
     if args.probe_only:
         write_auto_config(rec, AUTO_CONFIG_PATH)
-        print(f"✅ Ditulis ke {AUTO_CONFIG_PATH}")
+        print(f"âœ… Ditulis ke {AUTO_CONFIG_PATH}")
         raise SystemExit(0)
 
     tier = classify(spec)
     if tier == "weak" and not args.yes and not args.force_smart:
         choice = prompt_weak_hardware(spec, rec)
         if choice == "cancel":
-            print("❌ Dibatalkan.")
+            print("âŒ Dibatalkan.")
             raise SystemExit(1)
         if choice == "custom":
             prompt_custom(rec)
@@ -87,7 +87,7 @@ def load_runtime_config(args):
         if "reframe" not in cfg:
             cfg["reframe"] = {}
         cfg["reframe"]["engine"] = args.engine
-        print(f"⚙️  Engine override dari CLI: {args.engine}")
+        print(f"âš™ï¸  Engine override dari CLI: {args.engine}")
 
     return cfg
 
@@ -164,7 +164,7 @@ def run(cmd, silent=False):
     """Helper jalankan ffmpeg"""
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0 and not silent:
-        print("❌ FFmpeg error:")
+        print("âŒ FFmpeg error:")
         print(result.stderr[-500:])
     return result
 
@@ -198,13 +198,13 @@ def ensure_h264(video_path: Path, temp_dir: Path) -> Path:
     Return: Path video yang siap diproses (bisa jadi file baru)
     """
     codec = get_video_codec(video_path)
-    print(f"   🎞️  Codec: {codec}")
+    print(f"   ðŸŽžï¸  Codec: {codec}")
 
     if codec in SAFE_CODECS:
         return video_path
 
     # Perlu convert
-    print(f"   ⚠️  Codec '{codec}' ga didukung pipeline, convert ke H.264...")
+    print(f"   âš ï¸  Codec '{codec}' ga didukung pipeline, convert ke H.264...")
     temp_path = temp_dir / f"{video_path.stem}_h264_tmp.mp4"
 
     cmd = [
@@ -217,15 +217,15 @@ def ensure_h264(video_path: Path, temp_dir: Path) -> Path:
     ]
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
-        print(f"   ❌ Gagal convert: {r.stderr[-300:]}")
+        print(f"   âŒ Gagal convert: {r.stderr[-300:]}")
         return video_path  # fallback: coba aja process as-is
 
-    print(f"   ✅ Convert selesai: {temp_path.name}")
+    print(f"   âœ… Convert selesai: {temp_path.name}")
     return temp_path
 
 def transcribe(video_path, model):
     """Transkripsi video, return list of segments dengan word timestamps"""
-    print(f"🎙️  Transkripsi: {video_path.name}")
+    print(f"ðŸŽ™ï¸  Transkripsi: {video_path.name}")
     segments, info = model.transcribe(
         str(video_path),
         language=WHISPER_LANG,
@@ -246,7 +246,7 @@ def transcribe(video_path, model):
             "text": s.text.strip(),
             "words": words,
         })
-    print(f"    ✅ {len(segs)} segment, bahasa: {info.language}")
+    print(f"    âœ… {len(segs)} segment, bahasa: {info.language}")
     return segs
 
 def format_time_ass(sec):
@@ -320,7 +320,7 @@ def process_clip(video_path, clip_start, clip_end, words, out_path, temp_dir, ho
         cfg=cfg or {},
     )
 
-    print(f"    🎣 Render hook: {hook_video.name} ({hook_dur}s)...")
+    print(f"    ðŸŽ£ Render hook: {hook_video.name} ({hook_dur}s)...")
     ok_hook = render_with_timeline(
         video_path=video_path,
         clip_start=0.0,
@@ -332,7 +332,7 @@ def process_clip(video_path, clip_start, clip_end, words, out_path, temp_dir, ho
         fps=30,
     )
     if not ok_hook:
-        print(f"    ⚠️  Gagal render hook, fallback ke mode lama")
+        print(f"    âš ï¸  Gagal render hook, fallback ke mode lama")
         return _render_single(video_path, clip_start, clip_end, words, out_path, temp_dir, cfg=cfg)
 
     # ===== MAIN PART =====
@@ -348,7 +348,7 @@ def process_clip(video_path, clip_start, clip_end, words, out_path, temp_dir, ho
         cfg=cfg or {},
     )
 
-    print(f"    🎬 Render main: {main_video.name} ({duration:.1f}s)...")
+    print(f"    ðŸŽ¬ Render main: {main_video.name} ({duration:.1f}s)...")
     ok_main = render_with_timeline(
         video_path=video_path,
         clip_start=clip_start,
@@ -360,7 +360,7 @@ def process_clip(video_path, clip_start, clip_end, words, out_path, temp_dir, ho
         fps=30,
     )
     if not ok_main:
-        print(f"    ⚠️  Gagal render main, fallback")
+        print(f"    âš ï¸  Gagal render main, fallback")
         return _render_single(video_path, clip_start, clip_end, words, out_path, temp_dir, cfg=cfg)
 
     # ===== CONCAT HOOK + MAIN =====
@@ -375,10 +375,10 @@ def process_clip(video_path, clip_start, clip_end, words, out_path, temp_dir, ho
         "-movflags", "+faststart",
         str(out_path),
     ]
-    print(f"    🔗 Concat ke {out_path.name}...")
+    print(f"    ðŸ”— Concat ke {out_path.name}...")
     r = run(cmd_concat, silent=True)
     if r.returncode != 0:
-        print(f"    ❌ Gagal concat")
+        print(f"    âŒ Gagal concat")
         print(r.stderr[-300:])
         return False
 
@@ -390,7 +390,7 @@ def process_clip(video_path, clip_start, clip_end, words, out_path, temp_dir, ho
             pass
 
     total = hook_dur + duration
-    print(f"    ✅ {out_path.name} ({total:.1f}s = {hook_dur}s hook + {duration:.1f}s main)")
+    print(f"    âœ… {out_path.name} ({total:.1f}s = {hook_dur}s hook + {duration:.1f}s main)")
     return True
 
 
@@ -426,7 +426,7 @@ def render_with_timeline(
         timeline = [(0.0, center_x)]
 
     # Step 1: Frame-by-frame render (crop only)
-    print(f"    🎬 Frame render: {out_path.stem} ({duration:.1f}s)...")
+    print(f"    ðŸŽ¬ Frame render: {out_path.stem} ({duration:.1f}s)...")
     try:
         # Extract segment dulu (clip_start to clip_end)
         seg_path = temp_dir / f"{out_path.stem}_seg.mp4"
@@ -440,7 +440,7 @@ def render_with_timeline(
         ]
         r = run(cmd_seg, silent=True)
         if r.returncode != 0:
-            print(f"    ❌ Gagal extract segmen")
+            print(f"    âŒ Gagal extract segmen")
             return False
 
         render_frame_by_frame(
@@ -460,7 +460,7 @@ def render_with_timeline(
         except Exception:
             pass
     except Exception as e:
-        print(f"    ❌ Frame render gagal: {e}")
+        print(f"    âŒ Frame render gagal: {e}")
         return False
 
     # Step 2: Overlay .ass
@@ -478,7 +478,7 @@ def render_with_timeline(
     ]
     r = run(cmd_ass, silent=True)
     if r.returncode != 0:
-        print(f"    ❌ Overlay .ass gagal")
+        print(f"    âŒ Overlay .ass gagal")
         print(r.stderr[-300:])
         return False
 
@@ -491,7 +491,7 @@ def render_with_timeline(
     return True
 
 def _render_single(video_path, clip_start, clip_end, words, out_path, temp_dir, cfg=None):
-    """Render 1 klip tanpa hook (mode lama) — pake frame-by-frame renderer."""
+    """Render 1 klip tanpa hook (mode lama) â€” pake frame-by-frame renderer."""
     duration = clip_end - clip_start
     ass_path = temp_dir / f"{out_path.stem}.ass"
     write_ass(words, clip_start, clip_end, ass_path)
@@ -508,7 +508,7 @@ def _render_single(video_path, clip_start, clip_end, words, out_path, temp_dir, 
     )
 
     # Render pakai helper (frame-by-frame + .ass overlay)
-    print(f"    🎬 Render: {out_path.name} ({duration:.1f}s)...")
+    print(f"    ðŸŽ¬ Render: {out_path.name} ({duration:.1f}s)...")
     return render_with_timeline(
         video_path=video_path,
         clip_start=clip_start,
@@ -528,21 +528,21 @@ def process_one(video: Path, output_dir: Path, temp_dir: Path) -> tuple[int, int
 
     # 1. Ambil durasi
     total_dur = get_duration(video)
-    print(f"📹 Video: {video.name}")
+    print(f"ðŸ“¹ Video: {video.name}")
     print(f"   Durasi: {total_dur:.1f}s")
     print(f"   Config: {CLIP_DURATION}s/klip, max {MAX_CLIPS} klip\n")
 
     # 2. Load Whisper
-    print(f"🧠 Loading Whisper '{WHISPER_MODEL}'...")
+    print(f"ðŸ§  Loading Whisper '{WHISPER_MODEL}'...")
     model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
-    print("   ✅ Model siap\n")
+    print("   âœ… Model siap\n")
 
     # 3. Transkripsi
     segments = transcribe(video, model)
 
     # 3.5 NORMALIZE pakai kamus (kalau enabled)
     if DICT_CFG.get("enabled", False):
-        print(f"\n📖 Normalize pakai kamus...")
+        print(f"\nðŸ“– Normalize pakai kamus...")
         kamus = load_dictionary()
         n_replacements = len(kamus.get("replacements", {}))
         n_filler = len(kamus.get("filler_words", []))
@@ -557,12 +557,12 @@ def process_one(video: Path, output_dir: Path, temp_dir: Path) -> tuple[int, int
 
         # Normalize
         segments = normalize_segments(segments, kamus)
-        print(f"    ✅ Normalize selesai")
+        print(f"    âœ… Normalize selesai")
 
         # Auto-log kata aneh
         if DICT_CFG.get("auto_log", False) and unknown:
             n_logged = log_unknown_words(unknown, video.name)
-            print(f"    📝 {n_logged} kata baru di-log ke unknown_words.log")
+            print(f"    ðŸ“ {n_logged} kata baru di-log ke unknown_words.log")
             if n_logged > 0:
                 print(f"       Review: dictionary/unknown_words.log")
 
@@ -571,9 +571,9 @@ def process_one(video: Path, output_dir: Path, temp_dir: Path) -> tuple[int, int
     for seg in segments:
         all_words.extend(seg["words"])
 
-    # 4. Tentukan segmen klip — PAKAI KEYWORD DULU
+    # 4. Tentukan segmen klip â€” PAKAI KEYWORD DULU
     hits = find_keyword_hits(segments, keywords=KEYWORDS)
-    print(f"\n🔍 Ketemu {len(hits)} keyword hit")
+    print(f"\nðŸ” Ketemu {len(hits)} keyword hit")
 
     if hits:
         clip_dicts = make_clips_from_hits(
@@ -586,7 +586,7 @@ def process_one(video: Path, output_dir: Path, temp_dir: Path) -> tuple[int, int
             tolerance=TOLERANCE,
         )
         clips = [(c["start"], c["end"]) for c in clip_dicts]
-        print(f"✂️  Mode: KEYWORD-BASED")
+        print(f"âœ‚ï¸  Mode: KEYWORD-BASED")
         for c in clip_dicts:
             print(f"    [{c['start']:6.1f}s - {c['end']:6.1f}s] {c['duration']:.1f}s | {c['reason']}")
     else:
@@ -599,16 +599,16 @@ def process_one(video: Path, output_dir: Path, temp_dir: Path) -> tuple[int, int
             if end - start < 5:
                 break
             clips.append((start, end))
-        print(f"✂️  Mode: DURATION-BASED (gak ada keyword)")
+        print(f"âœ‚ï¸  Mode: DURATION-BASED (gak ada keyword)")
 
-    print(f"\n🎬 Akan render {len(clips)} klip\n")
+    print(f"\nðŸŽ¬ Akan render {len(clips)} klip\n")
 
     # === HOOK GENERATION ===
     hook_text = None
     if HOOK_CFG.get("enabled", False):
         hook_text = get_hook_text(HOOK_CFG, segments)
         if hook_text:
-            print(f"🎣 Hook text: {hook_text}")
+            print(f"ðŸŽ£ Hook text: {hook_text}")
             HOOK_CFG["_hook_text"] = hook_text
 
     # 5. Render tiap klip
@@ -624,7 +624,7 @@ def process_one(video: Path, output_dir: Path, temp_dir: Path) -> tuple[int, int
         hook_for_clip = HOOK_CFG if use_hook_this else None
 
         if process_clip(video, start, end, all_words, out_path, temp_dir, hook_cfg=hook_for_clip, cfg=builtins.CFG):
-            print(f"    ✅ {out_path}")
+            print(f"    âœ… {out_path}")
             success += 1
 
             # Simpen judul ke file .txt
@@ -632,7 +632,7 @@ def process_one(video: Path, output_dir: Path, temp_dir: Path) -> tuple[int, int
                 title_path = output_dir / f"{video.stem}_clip{i:02d}_title.txt"
                 save_title(hook_for_clip, title_path)
 
-    print(f"\n🎉 Selesai! {success}/{len(clips)} klip di folder output/")
+    print(f"\nðŸŽ‰ Selesai! {success}/{len(clips)} klip di folder output/")
     return success, len(clips)
 
 
@@ -646,11 +646,11 @@ def run_batch(folder: Path, output_dir: Path, temp_dir: Path) -> None:
     ])
 
     if not videos:
-        print(f"❌ Ga ada video di {folder}")
+        print(f"âŒ Ga ada video di {folder}")
         return
 
     print(f"\n{'='*60}")
-    print(f"🎬 BATCH MODE: {len(videos)} video ditemukan di {folder}")
+    print(f"ðŸŽ¬ BATCH MODE: {len(videos)} video ditemukan di {folder}")
     print(f"{'='*60}\n")
 
     results = []
@@ -662,20 +662,20 @@ def run_batch(folder: Path, output_dir: Path, temp_dir: Path) -> None:
             success, total = process_one(video, output_dir, temp_dir)
             results.append((video.name, success, total, None))
         except Exception as e:
-            print(f"\n❌ Gagal proses {video.name}: {e}")
+            print(f"\nâŒ Gagal proses {video.name}: {e}")
             results.append((video.name, 0, 0, str(e)))
 
     # Summary
     print(f"\n{'='*60}")
-    print(f"🎉 BATCH SELESAI")
+    print(f"ðŸŽ‰ BATCH SELESAI")
     print(f"{'='*60}")
     total_clips = 0
     success_count = 0
     for name, success, total, err in results:
         if err:
-            print(f"  ❌ {name}: GAGAL ({err[:50]})")
+            print(f"  âŒ {name}: GAGAL ({err[:50]})")
         else:
-            print(f"  ✅ {name}: {success}/{total} klip")
+            print(f"  âœ… {name}: {success}/{total} klip")
             total_clips += success
             success_count += 1
     print(f"\n   Sukses: {success_count}/{len(videos)} video")
@@ -698,7 +698,7 @@ def main():
     if args.batch:
         folder = Path(args.batch)
         if not folder.exists() or not folder.is_dir():
-            print(f"❌ Folder tidak ditemukan: {folder}")
+            print(f"âŒ Folder tidak ditemukan: {folder}")
             sys.exit(1)
         run_batch(folder, output_dir, temp_dir)
         return
@@ -711,7 +711,7 @@ def main():
 
     video = Path(args.input)
     if not video.exists():
-        print(f"❌ File tidak ditemukan: {video}")
+        print(f"âŒ File tidak ditemukan: {video}")
         sys.exit(1)
 
     process_one(video, output_dir, temp_dir)
@@ -719,3 +719,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
