@@ -674,3 +674,57 @@ python3 gradio_app.py   # buka http://localhost:7860
 
 ### Resume
 Bilang: "Bro, gw balik. Baca NOTES.md di repo gw, lanjutin dari situ."
+
+---
+
+## Mode Project Clippo — Tahap 2 (2026-12-08)
+
+Perintah baru di project.py, alur lanjutan setelah analyze:
+
+- `select <folder>` — segment_selector.py: transkrip semua bahan
+  (cache di transkrip/, whisper offline local_files_only), nilai
+  kandidat segmen pakai aturan.json (produk wajib disebut <= batas
+  detik, hook di detik pertama, kecocokan angle, penalti angka
+  terucap). Hasil: kandidat-segmen.json + kandidat-segmen.md.
+- `approve <folder> S01,S03` — operator menyetujui kandidat ->
+  segmen-terpilih.json. Tidak ada render sebelum approve.
+- `build <folder>` — assembler.py: render segmen terpilih jadi klip
+  9:16 (smart crop + subtitle kata-per-kata) -> output/klip-<id>.mp4
+  + output/manifest-klip.json.
+  CAPTION OPSIONAL (permintaan Bos Alto): bahan brand kadang sudah
+  ada caption bakar. Atur di project.yaml `render: {caption: false}`
+  atau override sekali jalan `build --caption` / `build --tanpa-caption`.
+- `check <folder>` — compliance.py: cek tiap klip vs brief (durasi,
+  produk <= batas detik, larangan sebut angka, hook, footage dari
+  bahan) -> laporan-kepatuhan.json/.md. Status LOLOS/PERINGATAN/GAGAL.
+  Peringatan kuning larangan AI = catatan operator, BUKAN gagal.
+- `pack <folder>` — submission.py: output/paket-pengajuan/ berisi
+  caption-<id>.txt (hashtag wajib + tag), daftar-url.txt (batch maks
+  10 URL sesuai format Ajukan Klip Clippo), checklist.md.
+
+Tes: tests/test_mode_project.py (13 tes unit fixture transkrip,
+`venv/bin/python -m unittest discover -s tests`). Smoke test
+ujung-ke-ujung tanpa whisper (video testsrc + transkrip fixture):
+select -> approve -> build (1080x1920, caption nyala & mati) ->
+check LOLOS -> pack, LULUS 2026-12-08.
+- `guide <folder>` — guide.py: panduan edit manual (output/
+  panduan-edit.md) buat operator yang mau potong sendiri di CapCut:
+  per klip tertulis file sumber, potong dari menit:detik berapa
+  sampai berapa (plus detik desimal), catatan produk/hook, aturan
+  ringkas campaign, caption nyala/mati sesuai pengaturan, dan
+  caption posting (hashtag wajib + tag). Sumber: segmen-terpilih.json
+  (fallback kandidat-segmen.json, ditandai belum disetujui).
+
+## Gemini di Mode Project (2026-12-08)
+
+- Pengaturan terpusat di gemini_client.py, dibaca dari blok `gemini:`
+  di config.yaml: `enabled`, `api_key`, `model` (default
+  gemini-flash-latest). Environment menimpa config: GEMINI_API_KEY
+  dan GEMINI_MODEL. Ganti model = ubah satu baris config.
+- brief_analyzer.perkaya_gemini memakai klien itu: ekstrak angle_wajib,
+  keyword_persona, tujuan, CTA -> aturan.json["gemini"]. Tanpa kunci /
+  enabled: false -> dilewati, analisa pola offline tetap jalan.
+- Hasil Gemini SUDAH disambungkan ke penilaian segmen
+  (segment_selector.himpunan_skor): angle_wajib Gemini digabung ke
+  kata angle, keyword_persona memberi bonus skor "Persona cocok".
+  Pengecek kepatuhan juga memakai himpunan angle gabungan itu.

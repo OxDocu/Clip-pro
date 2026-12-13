@@ -1,0 +1,438 @@
+"""Pemilih segmen lintas file berbasis brief (mode project Clippo).
+
+Alur operator-driven:
+    select  -> baca aturan.json + transkrip semua bahan, nilai kandidat
+               segmen pakai aturan brief, tulis kandidat-segmen.json/.md
+    approve -> operator memilih id kandidat, ditulis ke
+               segmen-terpilih.json (tidak ada render sebelum ini)
+
+Transkrip dicache di <project>/transkrip/<namafile>.json dengan format
+yang sama seperti clipforge.transcribe(): list segmen
+{start, end, text, words: [{word, start, end}]}. Cache yang sudah ada
+tidak pernah ditranskrip ulang.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from pathlib import Path
+
+VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".webm", ".avi"}
+
+MAKS_KANDIDAT = 20
+
+KATA_TANYA = {
+    "apa", "apakah", "kenapa", "mengapa", "gimana", "bagaimana",
+    "kapan", "siapa", "kok", "pernah", "tahu", "tau",
+}
+KATA_SERU = {"wah", "nah", "stop", "jangan", "awas", "yuk", "ayo", "eh", "loh"}
+KATA_JUAL = {"cek", "klik", "keranjang", "order", "beli", "cobain", "coba"}
+STOPWORD_ANGLE = {
+    "yang", "dan", "di", "ke", "dari", "untuk", "dengan", "setelah",
+    "sebelum", "kembali", "atau", "ini", "itu", "pada", "dalam",
+    "adalah", "agar", "supaya", "saat", "ketika", "bisa", "dapat",
+}
+
+# Kata bilangan Indonesia — dipakai aturan larangan "sebut_angka".
+KATA_BILANGAN = {
+    "nol", "satu", "dua", "tiga", "empat", "lima", "enam", "tujuh",
+    "delapan", "sembilan", "sepuluh", "sebelas", "belas", "puluh",
+    "ratus", "ribu", "juta", "miliar", "persen",
+}
+
+
+def cari_angka(teks: str) -> list[str]:
+    """Kembalikan daftar penyebutan angka (digit / kata bilangan)."""
+    ketemu: list[str] = []
+    for token in re.findall(r"[a-z0-9%.,]+", teks.lower()):
+        bersih = token.strip(".,")
+        if any(c.isdigit() for c in bersih):
+            ketemu.append(token)
+        elif bersih in KATA_BILANGAN:
+            ketemu.append(bersih)
+    return ketemu
+
+
+def muat_aturan(folder: Path) -> dict:
+    p = Path(folder) / "aturan.json"
+    if not p.exists():
+        raise FileNotFoundError(
+            f"{p} tidak ada — jalankan dulu: project.py analyze {folder}")
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+def daftar_bahan(folder: Path) -> list[Path]:
+    bahan = Path(folder) / "bahan"
+    if not bahan.exists():
+        return []
+    return sorted(p for p in bahan.iterdir()
+                  if p.is_file() and p.suffix.lower() in VIDEO_EXTS)
+
+
+def muat_transkrip(folder: Path, video: Path, model=None) -> list[dict]:
+    """Ambil transkrip dari cache; transkrip pakai whisper bila belum ada."""
+    cache_dir = Path(folder) / "transkrip"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cache = cache_dir / (video.stem + ".json")
+    if cache.exists():
+        return json.loads(cache.read_text(encoding="utf-8"))
+
+    import clipforge  # impor berat (cv2/faster-whisper) — ditunda sampai perlu
+    from faster_whisper import WhisperModel
+
+    if model is None:
+        try:
+            model = WhisperModel(clipforge.WHISPER_MODEL, device="cpu",
+                                 compute_type="int8", local_files_only=True)
+        except Exception:
+            # Model belum ada di cache lokal (pemakaian pertama):
+            # unduh dari HuggingFace.
+            print("Model Whisper belum ada — mengunduh dulu "
+                  "(sekali saja, ±150 MB) ...")
+            os.environ["HF_HUB_OFFLINE"] = "0"
+            model = WhisperModel(clipforge.WHISPER_MODEL, device="cpu",
+                                 compute_type="int8", local_files_only=False)
+    segs = clipforge.transcribe(video, model)
+    cache.write_text(json.dumps(segs, indent=1, ensure_ascii=False),
+                     encoding="utf-8")
+    return segs
+
+
+def ratakan_kata(segs: list[dict]) -> list[dict]:
+    kata: list[dict] = []
+    for s in segs:
+        kata.extend(s.get("words") or [])
+    return sorted(kata, key=lambda w: w["start"])
+
+
+def _norm(token: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", token.lower())
+
+
+def _camel_split(s: str) -> list[str]:
+    return [t.lower() for t in re.findall(
+        r"[A-Z]+(?![a-z])|[A-Z][a-z]+|[a-z]+|\d+", s)]
+
+
+def kata_kunci_produk(aturan: dict) -> list[list[str]]:
+    """Frasa kata kunci produk sebagai daftar token, dari nama produk
+    dan hashtag brief (mis. #KapsulIkanGabus -> 'kapsul ikan gabus')."""
+    frasa: list[list[str]] = []
+
+    def tambah(tokens: list[str]) -> None:
+        tokens = [t for t in tokens if t]
+        if tokens and tokens not in frasa:
+            frasa.append(tokens)
+
+    nama_produk = list(aturan.get("produk_nama") or [])
+    nama_manifest = (aturan.get("produk") or {}).get("nama") or ""
+    if nama_manifest:
+        nama_produk.append(nama_manifest)
+    for nama in nama_produk:
+        tokens = nama.lower().split()
+        if tokens:
+            tambah(tokens)
+        for token in tokens:
+            if len(token) >= 3:
+                tambah([token])
+    for tag in aturan.get("hashtags", []):
+        bagian = _camel_split(tag.lstrip("#"))
+        if not bagian:
+            continue
+        tambah(bagian)
+        # sub-frasa berurutan (mis. 'ikan gabus' dari 'kapsul ikan gabus')
+        for n in range(2, len(bagian)):
+            for i in range(len(bagian) - n + 1):
+                tambah(bagian[i:i + n])
+        for t in bagian:
+            if len(t) >= 4:
+                tambah([t])
+    return frasa
+
+
+def _cari_frasa(kata: list[dict], frasa: list[list[str]]) -> float | None:
+    """Detik (absolut) penyebutan pertama frasa mana pun, atau None."""
+    token = [(_norm(w["word"]), w["start"]) for w in kata]
+    token = [(t, s) for t, s in token if t]
+    terbaik: float | None = None
+    for f in frasa:
+        f = [_norm(t) for t in f]
+        if not f:
+            continue
+        for i in range(len(token) - len(f) + 1):
+            if [t for t, _ in token[i:i + len(f)]] == f:
+                mulai = token[i][1]
+                if terbaik is None or mulai < terbaik:
+                    terbaik = mulai
+                break
+    return terbaik
+
+
+def kata_dari_frasa(daftar: list) -> set[str]:
+    """Set kata bermakna (panjang >= 4, tanpa stopword) dari daftar frasa."""
+    hasil: set[str] = set()
+    for kalimat in daftar or []:
+        for t in re.findall(r"[a-z]+", str(kalimat).lower()):
+            if len(t) >= 4 and t not in STOPWORD_ANGLE:
+                hasil.add(t)
+    return hasil
+
+
+def kata_angle(aturan: dict) -> set[str]:
+    return kata_dari_frasa(aturan.get("angle_disarankan", []))
+
+
+def himpunan_skor(aturan: dict) -> tuple[set[str], set[str]]:
+    """(kata angle, kata persona) untuk penilaian segmen.
+
+    Kata angle = pola offline (angle_disarankan) DIGABUNG angle_wajib
+    hasil Gemini bila ada. Kata persona = keyword_persona hasil Gemini.
+    Tanpa blok "gemini" di aturan.json, hasilnya sama seperti pola saja.
+    """
+    gemini = aturan.get("gemini") or {}
+    angle = kata_angle(aturan) | kata_dari_frasa(gemini.get("angle_wajib", []))
+    persona = kata_dari_frasa(gemini.get("keyword_persona", []))
+    return angle, persona
+
+
+def rentang_durasi(aturan: dict) -> tuple[float, float]:
+    d = aturan.get("durasi_detik") or {}
+    minimum = float(d.get("min") or 0)
+    if d.get("min_eksplisit"):
+        minimum = max(minimum, float(d["min_eksplisit"]))
+    maksimum = float(d.get("maks") or 180)
+    return minimum, maksimum
+
+
+def nilai_kandidat(kata: list[dict], mulai: float, selesai: float,
+                   aturan: dict, frasa_produk: list[list[str]],
+                   angle: set[str], persona: set[str] | None = None) -> dict | None:
+    """Nilai satu kandidat segmen. None = ditolak aturan keras brief."""
+    durasi = selesai - mulai
+    min_d, maks_d = rentang_durasi(aturan)
+    if durasi < min_d or durasi > maks_d:
+        return None
+
+    dalam = [w for w in kata if w["start"] >= mulai and w["end"] <= selesai + 0.05]
+    if not dalam:
+        return None
+    teks = " ".join(w["word"] for w in dalam)
+
+    larangan = {l.get("kode") for l in aturan.get("larangan", [])}
+    produk_wajib = bool(aturan.get("produk_wajib_dibahas")
+                        or (aturan.get("produk") or {}).get("wajib_disebut"))
+    maks_produk = aturan.get("produk_masuk_maks_detik")
+    hook_detik = float(aturan.get("hook_maks_detik") or 5)
+
+    skor = 0.0
+    alasan: list[str] = []
+
+    pertama = _cari_frasa(dalam, frasa_produk)
+    produk_ke: float | None = None
+    if pertama is not None:
+        produk_ke = pertama - mulai
+        if maks_produk is not None and produk_ke > float(maks_produk):
+            if produk_wajib:
+                alasan.append(
+                    f"DITOLAK: produk baru disebut detik ke-{produk_ke:.0f} "
+                    f"(batas {maks_produk} detik)")
+                return {"ditolak": True, "alasan": alasan}
+            skor -= 15
+            alasan.append(
+                f"Produk disebut lambat: detik ke-{produk_ke:.0f} "
+                f"(batas {maks_produk}) (-15)")
+        else:
+            skor += 10
+            alasan.append(f"Produk disebut di detik ke-{produk_ke:.0f} (+10)")
+    elif produk_wajib:
+        return {"ditolak": True,
+                "alasan": ["DITOLAK: produk tidak dibahas sama sekali"]}
+
+    # Hook: kata tanya / seruan / angle di detik-detik pertama
+    awal = {_norm(w["word"]) for w in dalam
+            if w["start"] - mulai <= hook_detik}
+    if awal & KATA_TANYA:
+        skor += 3
+        alasan.append("Hook: ada kata tanya di awal (+3)")
+    if awal & KATA_SERU:
+        skor += 2
+        alasan.append("Hook: ada kata seruan/ajakan di awal (+2)")
+    hook_angle = awal & angle
+    if hook_angle:
+        tambah = min(2, len(hook_angle))
+        skor += tambah
+        alasan.append(f"Hook: kata angle di awal: {sorted(hook_angle)} (+{tambah})")
+
+    # Kecocokan angle di seluruh segmen
+    semua = {_norm(w["word"]) for w in dalam}
+    cocok = semua & angle
+    if cocok:
+        tambah = min(5, len(cocok))
+        skor += tambah
+        alasan.append(f"Angle cocok: {sorted(cocok)[:6]} (+{tambah})")
+
+    # Kecocokan persona (keyword persona dari Gemini, bila ada)
+    if persona:
+        cocok_persona = semua & persona
+        if cocok_persona:
+            tambah = min(3, len(cocok_persona))
+            skor += tambah
+            alasan.append(
+                f"Persona cocok: {sorted(cocok_persona)[:6]} (+{tambah})")
+
+    # Isyarat hard selling
+    jual = semua & KATA_JUAL
+    if jual:
+        tambah = min(3, len(jual))
+        skor += tambah
+        alasan.append(f"Hard selling: {sorted(jual)} (+{tambah})")
+
+    # Penalti angka terucap
+    if "sebut_angka" in larangan:
+        angka = cari_angka(teks)
+        if angka:
+            skor -= 4 * len(angka)
+            alasan.append(
+                f"Angka terucap {angka} — dilarang brief (-{4 * len(angka)})")
+
+    if 20 <= durasi <= 90:
+        skor += 2
+        alasan.append("Durasi nyaman 20-90 detik (+2)")
+
+    return {"ditolak": False, "skor": round(skor, 1), "alasan": alasan,
+            "produk_ke": (round(produk_ke, 1) if produk_ke is not None else None)}
+
+
+def buat_kandidat(segs: list[dict], aturan: dict,
+                  frasa_produk: list[list[str]], angle: set[str],
+                  persona: set[str] | None = None) -> list[dict]:
+    """Semua kandidat dari satu file, dari batas segmen kalimat."""
+    kata = ratakan_kata(segs)
+    min_d, maks_d = rentang_durasi(aturan)
+    hasil: list[dict] = []
+    for i, seg in enumerate(segs):
+        mulai = float(seg["start"])
+        # segmen tunggal kepanjangan: potong di batas kata <= maks
+        if float(seg["end"]) - mulai > maks_d:
+            dalam_batas = [w for w in kata
+                           if w["start"] >= mulai and w["end"] <= mulai + maks_d]
+            if dalam_batas:
+                nilai = nilai_kandidat(kata, mulai, float(dalam_batas[-1]["end"]),
+                                       aturan, frasa_produk, angle, persona)
+                if nilai and not nilai.get("ditolak"):
+                    hasil.append({"mulai": mulai,
+                                  "selesai": float(dalam_batas[-1]["end"]),
+                                  **nilai})
+            continue
+        for j in range(i, len(segs)):
+            selesai = float(segs[j]["end"])
+            if selesai - mulai > maks_d:
+                break
+            if selesai - mulai < min_d:
+                continue
+            nilai = nilai_kandidat(kata, mulai, selesai, aturan,
+                                   frasa_produk, angle, persona)
+            if nilai and not nilai.get("ditolak"):
+                hasil.append({"mulai": mulai, "selesai": selesai, **nilai})
+    return hasil
+
+
+def _tumpang_tindih(a: dict, b: dict) -> float:
+    lo = max(a["mulai"], b["mulai"])
+    hi = min(a["selesai"], b["selesai"])
+    if hi <= lo:
+        return 0.0
+    return (hi - lo) / min(a["selesai"] - a["mulai"],
+                           b["selesai"] - b["mulai"])
+
+
+def pilih_kandidat(folder: Path, model=None) -> list[dict]:
+    """Jalankan pemilihan untuk semua bahan; tulis kandidat-segmen.*"""
+    folder = Path(folder)
+    aturan = muat_aturan(folder)
+    frasa = kata_kunci_produk(aturan)
+    angle, persona = himpunan_skor(aturan)
+
+    semua: list[dict] = []
+    for video in daftar_bahan(folder):
+        segs = muat_transkrip(folder, video, model=model)
+        teks_segs = {round(float(s["start"]), 2): s.get("text", "") for s in segs}
+        for k in buat_kandidat(segs, aturan, frasa, angle, persona):
+            cuplikan = " ".join(
+                t for st, t in sorted(teks_segs.items())
+                if k["mulai"] - 0.1 <= st < k["selesai"]).strip()
+            semua.append({
+                "file": video.name,
+                "mulai": round(k["mulai"], 2),
+                "selesai": round(k["selesai"], 2),
+                "durasi": round(k["selesai"] - k["mulai"], 1),
+                "skor": k["skor"],
+                "produk_ke": k["produk_ke"],
+                "alasan": k["alasan"],
+                "cuplikan": cuplikan[:180],
+            })
+
+    # Buang tumpang tindih per file (pertahankan skor tertinggi)
+    semua.sort(key=lambda k: -k["skor"])
+    terpilih: list[dict] = []
+    for k in semua:
+        if any(k["file"] == t["file"] and _tumpang_tindih(k, t) > 0.5
+               for t in terpilih):
+            continue
+        terpilih.append(k)
+        if len(terpilih) >= MAKS_KANDIDAT:
+            break
+
+    for i, k in enumerate(terpilih, 1):
+        k["id"] = f"S{i:02d}"
+    terpilih = [{**{"id": k["id"]}, **{kk: vv for kk, vv in k.items() if kk != "id"}}
+                for k in terpilih]
+
+    (folder / "kandidat-segmen.json").write_text(
+        json.dumps(terpilih, indent=2, ensure_ascii=False), encoding="utf-8")
+    (folder / "kandidat-segmen.md").write_text(
+        _kandidat_md(folder, terpilih), encoding="utf-8")
+    return terpilih
+
+
+def _fmt_detik(d: float) -> str:
+    m, s = divmod(int(d), 60)
+    return f"{m:02d}:{s:02d}"
+
+
+def _kandidat_md(folder: Path, kandidat: list[dict]) -> str:
+    baris = [f"# Kandidat Segmen — {folder.name}", "",
+             "Pilih id yang disetujui, lalu jalankan:",
+             f"`python3 project.py approve {folder.name} S01,S03`", ""]
+    if not kandidat:
+        baris.append("Tidak ada kandidat yang lolos aturan brief.")
+    for k in kandidat:
+        baris.append(
+            f"## {k['id']} — skor {k['skor']} — {k['file']} "
+            f"{_fmt_detik(k['mulai'])}–{_fmt_detik(k['selesai'])} "
+            f"({k['durasi']} detik)")
+        for a in k["alasan"]:
+            baris.append(f"- {a}")
+        baris.append(f"> {k['cuplikan']}")
+        baris.append("")
+    return "\n".join(baris)
+
+
+def setujui(folder: Path, ids: list[str]) -> list[dict]:
+    """Tulis segmen-terpilih.json dari id kandidat yang disetujui operator."""
+    folder = Path(folder)
+    p = folder / "kandidat-segmen.json"
+    if not p.exists():
+        raise FileNotFoundError(
+            f"{p} tidak ada — jalankan dulu: project.py select {folder}")
+    kandidat = {k["id"]: k for k in json.loads(p.read_text(encoding="utf-8"))}
+    tidak_dikenal = [i for i in ids if i not in kandidat]
+    if tidak_dikenal:
+        raise ValueError(f"Id kandidat tidak dikenal: {tidak_dikenal}")
+    terpilih = [kandidat[i] for i in ids]
+    (folder / "segmen-terpilih.json").write_text(
+        json.dumps({"terpilih": terpilih}, indent=2, ensure_ascii=False),
+        encoding="utf-8")
+    return terpilih

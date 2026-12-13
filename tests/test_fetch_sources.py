@@ -1,0 +1,185 @@
+import io
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import fetch_sources
+
+
+class TestFetchSources(unittest.TestCase):
+    def test_partial_download_is_not_treated_as_complete(self):
+        with tempfile.TemporaryDirectory(prefix="clippro-fetch-test-") as tmp:
+            output = Path(tmp)
+            (output / "source.mp4.part").write_bytes(b"partial")
+            final = output / "source.mp4"
+
+            with patch.object(fetch_sources, "_unduh_http",
+                              return_value=final) as download:
+                result = fetch_sources.unduh_sumber(
+                    "https://example.com/source.mp4", output, "source")
+
+            download.assert_called_once()
+            self.assertEqual(result["file"], str(final))
+
+    def test_local_video_is_copied_into_project_materials(self):
+        with tempfile.TemporaryDirectory(prefix="clippro-fetch-local-") as tmp:
+            root = Path(tmp)
+            source = root / "official-video.mp4"
+            source.write_bytes(b"video")
+            materials = root / "project" / "bahan"
+
+            result = fetch_sources.unduh_sumber(
+                str(source), materials, "Podcast resmi")
+
+            copied = materials / "Podcast-resmi.mp4"
+            self.assertEqual(result["file"], str(copied))
+            self.assertEqual(copied.read_bytes(), b"video")
+
+    def test_asset_download_continues_after_source_failure(self):
+        with tempfile.TemporaryDirectory(prefix="clippro-fetch-all-") as tmp:
+            root = Path(tmp)
+            manifest = SimpleNamespace(
+                sumber=[SimpleNamespace(
+                    url="https://youtube.com/watch?v=blocked",
+                    path="", nama="Podcast")],
+                aset=[{"url": "https://drive.google.com/drive/folders/asset",
+                       "nama": "Footage folder"}],
+                brief_url="",
+                folder=root,
+                dir_bahan=root / "bahan",
+                dir_aset=root / "aset",
+                siapkan_folder=lambda: None,
+            )
+            asset_result = {
+                "nama": "Footage folder",
+                "jenis": "drive_folder",
+                "file": str(root / "aset" / "asset.mp4"),
+            }
+            with patch.object(
+                    fetch_sources, "unduh_sumber",
+                    side_effect=[RuntimeError("source blocked"), asset_result]
+            ) as download:
+                results = fetch_sources.unduh_semua(manifest)
+
+            self.assertEqual(download.call_count, 2)
+            self.assertEqual(results[0]["error"], "source blocked")
+            self.assertEqual(results[1], asset_result)
+
+    def test_drive_folder_flattens_files_from_nested_folders(self):
+        with tempfile.TemporaryDirectory(prefix="clippro-drive-folder-") as tmp:
+            root = Path(tmp)
+            output = root / "aset"
+
+            def fake_download_folder(id, output, **kwargs):
+                inner = Path(output) / "nested" / "clips"
+                inner.mkdir(parents=True)
+                (inner / "hook.mp4").write_bytes(b"hook")
+
+            with patch("gdown.download_folder",
+                       side_effect=fake_download_folder):
+                first = fetch_sources._unduh_drive_folder(
+                    "folder-id", output, "Hook-Niken")
+
+            copied = output / "Hook-Niken__hook.mp4"
+            self.assertEqual(first, copied)
+            self.assertEqual(copied.read_bytes(), b"hook")
+
+    def test_nextcloud_folder_extracts_files_from_nested_folders(self):
+        with tempfile.TemporaryDirectory(
+                prefix="clippro-nextcloud-folder-") as tmp:
+            output = Path(tmp) / "aset"
+            archive_data = io.BytesIO()
+            with zipfile.ZipFile(archive_data, "w") as archive:
+                archive.writestr("General/Niken/clip.mp4", b"general")
+                archive.writestr("Produk/product.mp4", b"product")
+
+            def fake_download(url, target):
+                target.write_bytes(archive_data.getvalue())
+                return target
+
+            with patch.object(
+                    fetch_sources, "_nextcloud_metadata",
+                    return_value={
+                        "mimetype": "httpd/unix-directory",
+                        "filename": "Campaign",
+                        "filesize": "100",
+                    }), patch.object(
+                        fetch_sources, "_unduh_http",
+                        side_effect=fake_download):
+                first = fetch_sources._unduh_nextcloud(
+                    "https://cloud.example/index.php/s/share", output,
+                    "Footage")
+
+            general = output / "Footage__General__Niken__clip.mp4"
+            product = output / "Footage__Produk__product.mp4"
+            self.assertEqual(first, general)
+            self.assertEqual(general.read_bytes(), b"general")
+            self.assertEqual(product.read_bytes(), b"product")
+            self.assertTrue((output / ".Footage.complete").is_file())
+
+            with patch.object(
+                    fetch_sources, "_nextcloud_metadata",
+                    return_value={"mimetype": "httpd/unix-directory"}), \
+                    patch.object(fetch_sources, "_unduh_http",
+                                 side_effect=AssertionError(
+                                     "folder should not be downloaded again")
+                                 ) as download:
+                repeated = fetch_sources._unduh_nextcloud(
+                    "https://cloud.example/index.php/s/share", output,
+                    "Footage")
+            download.assert_not_called()
+            self.assertEqual(repeated, first)
+
+    def test_nextcloud_folder_rejects_zip_path_traversal(self):
+        with tempfile.TemporaryDirectory(
+                prefix="clippro-nextcloud-unsafe-") as tmp:
+            root = Path(tmp)
+            output = root / "aset"
+            archive_data = io.BytesIO()
+            with zipfile.ZipFile(archive_data, "w") as archive:
+                archive.writestr("../escape.mp4", b"unsafe")
+
+            def fake_download(url, target):
+                target.write_bytes(archive_data.getvalue())
+                return target
+
+            with patch.object(
+                    fetch_sources, "_nextcloud_metadata",
+                    return_value={"mimetype": "httpd/unix-directory"}), \
+                    patch.object(fetch_sources, "_unduh_http",
+                                 side_effect=fake_download):
+                with self.assertRaisesRegex(
+                        RuntimeError, "Path tidak aman"):
+                    fetch_sources._unduh_nextcloud(
+                        "https://cloud.example/index.php/s/share", output,
+                        "Footage")
+
+            self.assertFalse((root / "escape.mp4").exists())
+            self.assertFalse((output / ".Footage.complete").exists())
+
+    def test_nextcloud_file_keeps_its_real_extension(self):
+        with tempfile.TemporaryDirectory(
+                prefix="clippro-nextcloud-file-") as tmp:
+            output = Path(tmp) / "aset"
+            target = output / "Brief.pdf"
+            with patch.object(
+                    fetch_sources, "_nextcloud_metadata",
+                    return_value={
+                        "mimetype": "application/pdf",
+                        "filename": "brief.pdf",
+                    }), patch.object(fetch_sources, "_unduh_http",
+                                    return_value=target) as download:
+                result = fetch_sources._unduh_nextcloud(
+                    "https://cloud.example/index.php/s/share", output,
+                    "Brief")
+
+            download.assert_called_once_with(
+                "https://cloud.example/index.php/s/share/download", target)
+            self.assertEqual(result, target)
+
+
+if __name__ == "__main__":
+    unittest.main()

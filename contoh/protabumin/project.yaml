@@ -1,0 +1,35 @@
+nama: "PROTABUMIN X VIOR (Keranjang Kuning)"
+platform: [tiktok]
+bahasa: id
+
+sumber:
+  - nama: "ProtaBumin x Clippo - Nita Vior.mp4"
+    url: ""            # link Google Drive dari halaman campaign
+    wajib: true
+    gabung: true
+  - nama: "FOOTAGE PRODUCT"
+    url: ""            # link Google Drive dari halaman campaign
+    wajib: true
+    gabung: true
+  - nama: "VIDEO TIKTOK VIOR"
+    url: ""            # link TikTok @Violetorca dari halaman campaign
+    wajib: true
+    gabung: true
+
+brief:
+  file: brief.txt
+  url: ""
+
+posting:
+  hashtags: ["#SuplemenIkanGabus", "#KapsulIkanGabus",
+             "#VitaminPascaMelahirkan", "#ProtaBuminCareos",
+             "#protabuminvryc"]
+  tags: ["@protabumincareos_"]
+  produk:
+    nama: "Protabumin Careos"
+    link: ""           # link VT Tokopedia dari halaman campaign
+    wajib_disebut: true
+
+aset:
+  - nama: "Surat Izin Clip"
+    url: ""            # file dari halaman campaign

@@ -1,0 +1,226 @@
+"""CLI mode project Clippo untuk clip-pro.
+
+Pemakaian:
+    python3 project.py init <folder> --nama "Nama Campaign"
+    python3 project.py fetch <folder-project>
+    python3 project.py analyze <folder-project>
+    python3 project.py select <folder-project>
+    python3 project.py approve <folder-project> S01,S03
+    python3 project.py build <folder-project> [--caption|--tanpa-caption]
+    python3 project.py check <folder-project>
+    python3 project.py pack <folder-project>
+    python3 project.py guide <folder-project>
+
+Alur: init -> isi project.yaml + brief.txt -> fetch (unduh semua
+sumber multi-jenis) -> analyze (brief jadi aturan.json +
+ringkasan-brief.md untuk diperiksa operator sebelum produksi) ->
+select (kandidat segmen dinilai pakai aturan brief) -> approve
+(operator memilih segmen) -> build (render klip 9:16, caption
+opsional) -> check (kepatuhan vs brief) -> pack (paket pengajuan
+Clippo: caption + daftar URL per batch maks 10). Alternatif render:
+guide (panduan edit manual berupa teks, buat potong sendiri di
+CapCut) bisa dibuat kapan pun setelah approve.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import brief_analyzer
+import fetch_sources
+import project_manifest
+
+# Windows: konsol/pipe bawaan berkode cp1252 — print berisi emoji di
+# pipeline lama (clipforge dkk.) akan crash UnicodeEncodeError.
+# Paksa stdout/stderr ke UTF-8 sejak awal.
+for _aliran in (sys.stdout, sys.stderr):
+    try:
+        _aliran.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
+
+def cmd_init(args) -> int:
+    target = project_manifest.buat_template(args.folder, args.nama)
+    m = project_manifest.muat_manifest(target)
+    m.siapkan_folder()
+    print(f"Project dibuat: {target}")
+    print("Isi project.yaml (sumber, hashtag, produk) dan brief.txt, "
+          "lalu jalankan: fetch, analyze")
+    return 0
+
+
+def cmd_fetch(args) -> int:
+    m = project_manifest.muat_manifest(Path(args.folder) / "project.yaml")
+    hasil = fetch_sources.unduh_semua(m)
+    log = m.folder / "sumber.json"
+    log.write_text(json.dumps(hasil, indent=2, ensure_ascii=False),
+                   encoding="utf-8")
+    berhasil = [h for h in hasil if not h.get("error")]
+    gagal = [h for h in hasil if h.get("error")]
+    print(f"\nFetch selesai: {len(berhasil)} berhasil, {len(gagal)} gagal. "
+          f"Log: {log}")
+    for h in hasil:
+        if h.get("error"):
+            print(f"  [{h['jenis']}] {h['nama']} -> GAGAL: {h['error']}")
+        else:
+            print(f"  [{h['jenis']}] {h['nama']} -> {h['file']}")
+    return 1 if gagal else 0
+
+
+def cmd_analyze(args) -> int:
+    m = project_manifest.muat_manifest(Path(args.folder) / "project.yaml")
+    teks = ""
+    if m.brief_file:
+        p = m.folder / m.brief_file
+        if p.exists():
+            teks = p.read_text(encoding="utf-8")
+    if not teks and (m.folder / "brief.txt").exists():
+        teks = (m.folder / "brief.txt").read_text(encoding="utf-8")
+    if not teks.strip():
+        print("Brief kosong: isi brief.txt (atau brief.url di manifest "
+              "lalu jalankan fetch dulu).", file=sys.stderr)
+        return 1
+    aturan = brief_analyzer.analisa_brief(teks, pakai_gemini=not args.tanpa_gemini)
+    # Hashtag/tag/produk dari manifest melengkapi yang ada di brief
+    aturan["hashtags"] = sorted(set(aturan.get("hashtags", []) + m.hashtags))
+    aturan["tags"] = sorted(set(aturan.get("tags", []) + m.tags))
+    if m.produk.nama:
+        aturan["produk"] = {"nama": m.produk.nama, "link": m.produk.link,
+                            "wajib_disebut": m.produk.wajib_disebut}
+    p_json, p_md = brief_analyzer.tulis_hasil(aturan, m.folder, m.nama)
+    print(f"Aturan: {p_json}")
+    print(f"Ringkasan untuk diperiksa: {p_md}")
+    if aturan.get("gemini"):
+        print(f"Gemini ({aturan.get('gemini_model', '?')}): angle wajib, "
+              "keyword persona, tujuan & CTA terekstrak — ikut menilai "
+              "segmen di perintah select.")
+    elif aturan.get("gemini_error"):
+        print(f"Gemini gagal (analisa pola tetap jalan): "
+              f"{aturan['gemini_error']}")
+    for w in aturan.get("peringatan", []):
+        print(f"PERINGATAN [{w['level']}]: {w['pesan']}")
+    return 0
+
+
+def cmd_select(args) -> int:
+    import segment_selector
+    kandidat = segment_selector.pilih_kandidat(Path(args.folder))
+    print(f"{len(kandidat)} kandidat segmen -> "
+          f"{args.folder}/kandidat-segmen.md")
+    for k in kandidat:
+        print(f"  {k['id']} skor {k['skor']} | {k['file']} "
+              f"{k['mulai']}–{k['selesai']} ({k['durasi']} dtk)")
+    return 0
+
+
+def cmd_approve(args) -> int:
+    import segment_selector
+    ids = []
+    for mentah in args.ids:
+        ids.extend(i.strip() for i in mentah.split(",") if i.strip())
+    terpilih = segment_selector.setujui(Path(args.folder), ids)
+    print(f"{len(terpilih)} segmen disetujui -> "
+          f"{args.folder}/segmen-terpilih.json")
+    return 0
+
+
+def cmd_build(args) -> int:
+    import assembler
+    override = None
+    if args.caption:
+        override = True
+    elif args.tanpa_caption:
+        override = False
+    entries, gagal = assembler.build(Path(args.folder), caption_override=override)
+    print(f"{len(entries)} klip terender -> {args.folder}/output/")
+    for g in gagal:
+        print(f"  GAGAL: {g}")
+    return 1 if gagal and not entries else 0
+
+
+def cmd_check(args) -> int:
+    import compliance
+    laporan = compliance.cek_project(Path(args.folder))
+    for c in laporan["catatan_operator"]:
+        print(f"CATATAN OPERATOR [{c['level']}]: {c['pesan']}")
+    for k in laporan["klip"]:
+        print(f"  Klip {k['id']}: {k['status']}")
+    print(f"Laporan: {args.folder}/laporan-kepatuhan.md")
+    return 0
+
+
+def cmd_pack(args) -> int:
+    import submission
+    info = submission.buat_paket(Path(args.folder))
+    print(f"Paket pengajuan: {info['folder']} "
+          f"({info['jumlah_klip']} klip, {info['jumlah_batch']} batch)")
+    return 0
+
+
+def cmd_guide(args) -> int:
+    import guide
+    out = guide.buat_panduan(Path(args.folder))
+    print(f"Panduan edit manual: {out}")
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Mode project Clippo — clip-pro")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("init", help="Buat project baru dari template")
+    p.add_argument("folder")
+    p.add_argument("--nama", required=True)
+    p.set_defaults(fn=cmd_init)
+
+    p = sub.add_parser("fetch", help="Unduh semua sumber project")
+    p.add_argument("folder")
+    p.set_defaults(fn=cmd_fetch)
+
+    p = sub.add_parser("analyze", help="Analisa brief jadi aturan terstruktur")
+    p.add_argument("folder")
+    p.add_argument("--tanpa-gemini", action="store_true")
+    p.set_defaults(fn=cmd_analyze)
+
+    p = sub.add_parser("select", help="Pilih kandidat segmen dari bahan "
+                                      "berdasarkan aturan brief")
+    p.add_argument("folder")
+    p.set_defaults(fn=cmd_select)
+
+    p = sub.add_parser("approve", help="Setujui kandidat segmen (operator)")
+    p.add_argument("folder")
+    p.add_argument("ids", nargs="+", help="Id kandidat, mis. S01,S03")
+    p.set_defaults(fn=cmd_approve)
+
+    p = sub.add_parser("build", help="Render segmen terpilih jadi klip 9:16")
+    p.add_argument("folder")
+    grup = p.add_mutually_exclusive_group()
+    grup.add_argument("--caption", action="store_true",
+                      help="Paksa caption nyala (override project.yaml)")
+    grup.add_argument("--tanpa-caption", action="store_true",
+                      help="Paksa caption mati (override project.yaml)")
+    p.set_defaults(fn=cmd_build)
+
+    p = sub.add_parser("check", help="Cek kepatuhan klip terhadap brief")
+    p.add_argument("folder")
+    p.set_defaults(fn=cmd_check)
+
+    p = sub.add_parser("pack", help="Buat paket pengajuan Clippo")
+    p.add_argument("folder")
+    p.set_defaults(fn=cmd_pack)
+
+    p = sub.add_parser("guide", help="Buat panduan edit manual (teks) "
+                                     "untuk potong sendiri di CapCut")
+    p.add_argument("folder")
+    p.set_defaults(fn=cmd_guide)
+
+    args = ap.parse_args()
+    return args.fn(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

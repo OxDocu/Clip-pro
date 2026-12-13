@@ -9,8 +9,7 @@ import yaml
 import os
 
 PROJECT_DIR = Path(__file__).parent
-_venv_python = PROJECT_DIR / "venv" / "bin" / "python3"
-VENV_PYTHON = _venv_python if _venv_python.exists() else Path(sys.executable)
+VENV_PYTHON = PROJECT_DIR / "venv" / "bin" / "python3"
 CLIPFORGE = PROJECT_DIR / "clipforge.py"
 CONFIG = PROJECT_DIR / "config.yaml"
 OUTPUT_DIR = PROJECT_DIR / "output"

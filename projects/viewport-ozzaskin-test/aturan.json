@@ -1,0 +1,43 @@
+{
+  "larangan": [
+    {
+      "kode": "footage_luar",
+      "pesan": "Dilarang memakai footage di luar materi yang disediakan"
+    },
+    {
+      "kode": "reupload_tanpa_edit",
+      "pesan": "Dilarang reupload tanpa editing tambahan"
+    }
+  ],
+  "peringatan": [
+    {
+      "level": "kuning",
+      "kode": "larangan_ai",
+      "pesan": "Brief melarang AI/Opus Clip editing software. Pemilihan dan perenderan otomatis di aplikasi ini dapat melanggar aturan campaign; gunakan hanya alur manual yang diizinkan campaign."
+    }
+  ],
+  "do": [],
+  "dont": [],
+  "durasi_detik": {
+    "min": 15,
+    "maks": 90
+  },
+  "produk_wajib_dibahas": true,
+  "produk_posisi": "akhir",
+  "produk_durasi_detik": {
+    "min": 6,
+    "maks": 10
+  },
+  "produk_nama": [
+    "Ozzaskin Level Up Whitening Sunscreen SPF 40 PA+++",
+    "Ozzaskin Glow Set Whitening Spray 5 in 1"
+  ],
+  "hook_wajib": "Niken Salindry, sinden cilik yang sudah manggung sejak kelas 2 SD.",
+  "hashtags": [
+    "#NikenSalindry",
+    "#NikenXOzzasin",
+    "#Ozzaskin",
+    "#TSTalk"
+  ],
+  "tags": []
+}

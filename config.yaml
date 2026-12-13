@@ -1,4 +1,4 @@
-clip:
+﻿clip:
   duration: 45
   min_duration: 30
   max_duration: 60
@@ -63,6 +63,14 @@ hook:
   box_color: '&H80000000'
   box_padding: 20
   save_title: true
+# Gemini (opsional) â€” memperkaya analisa brief: angle wajib, keyword
+# persona, tujuan, CTA. Tanpa api_key app tetap jalan offline penuh.
+# api_key bisa juga dari environment GEMINI_API_KEY (menimpa nilai di
+# sini); model bisa dari GEMINI_MODEL.
+gemini:
+  enabled: true
+  api_key: ""
+  model: gemini-flash-latest
 dictionary:
   enabled: true
   auto_log: true

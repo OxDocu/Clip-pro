@@ -7,3 +7,5 @@ onnxruntime==1.30.0
 opencv-python-headless==5.1.0.95
 PyYAML==6.0.4
 tokenizers==0.23.2
+yt-dlp>=2025.1.1
+gdown>=5.2.0

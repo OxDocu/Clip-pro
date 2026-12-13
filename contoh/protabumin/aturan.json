@@ -1,0 +1,103 @@
+{
+  "larangan": [
+    {
+      "kode": "sebut_angka",
+      "pesan": "Dilarang menyebutkan angka di dalam video"
+    },
+    {
+      "kode": "overclaim",
+      "pesan": "Dilarang overclaim"
+    },
+    {
+      "kode": "brand_lain",
+      "pesan": "Dilarang membahas/menyerang brand lain"
+    },
+    {
+      "kode": "footage_luar",
+      "pesan": "Dilarang memakai footage di luar materi yang disediakan"
+    },
+    {
+      "kode": "reupload_tanpa_edit",
+      "pesan": "Dilarang reupload tanpa editing tambahan"
+    },
+    {
+      "kode": "hapus_keranjang",
+      "pesan": "Dilarang menghilangkan keranjang selama campaign berjalan"
+    },
+    {
+      "kode": "bahas_di_luar_materi",
+      "pesan": "Dilarang membahas di luar materi"
+    }
+  ],
+  "peringatan": [
+    {
+      "level": "kuning",
+      "kode": "larangan_ai",
+      "pesan": "Brief menyebut larangan AI/Opus Clip editing software. Apps ini operator-driven (operator memilih & menyetujui segmen); keputusan lanjut/tidak per campaign ada di operator."
+    }
+  ],
+  "do": [
+    "Wajib sematkan keranjang kuning sesuai nama produk yang dibahas saat upload video",
+    "Gunakan Akun Non-Utama",
+    "Keranjang Wajib Ada 5 Hari",
+    "Gunakan hook yang menarik dalam 5 detik pertama",
+    "Wajib gunakan materi footage yang disediakan",
+    "Isi Clip wajib fokus menampilkan, membahas produk dari PROTABUMIN CAREOS",
+    "Isi clip hard selling",
+    "Minimal video berdurasi 15 detik",
+    "Only organic views (bukan bot/boosting)",
+    "maksimal video product masuk di detik 30"
+  ],
+  "dont": [
+    "DILARANG REUPLOAD BERULANG TANPA EDITING TAMBAHAN",
+    "Dilarang pakai narasi berhubungan dengan fisik negatif, dan maksimal video product masuk di detik 30",
+    "DILARANG OVERCLAIM (menghindari pelanggaran)",
+    "DILARANG Menyebutkan angka dalam video (menghindari pelanggaran)",
+    "DILARANG Menghilangkan keranjang kuning selama campaign berjalan",
+    "DILARANG menggunakan bots/engagement palsu",
+    "DILARANG membuat brand terlihat buruk",
+    "DILARANG membuat hook menyerang orang lain",
+    "DILARANG membuat branding menjadi terlihat sensitif",
+    "DILARANG membandingkan / menyerang orang lain / brand lain",
+    "DILARANG clip membahas di luar materi",
+    "DILARANG menggunakan hook yang tidak relevan/vulgar/berbau sensitif/negatif/dll",
+    "DILARANG membahas brand lain",
+    "TIDAK BOLEH MENGGUNAKAN kata kata sara",
+    "TIDAK BOLEH Menggunakan Materi yang bersifat Porno, Sensual, atau Auratnya terbuka",
+    "TIDAK BOLEH Mengambil Footage dari Influencer Lain diluar materi yang disediakan",
+    "TIDAK BOLEH menggunakan foto/video orang lain jika tujuannya merendahkan",
+    "DILARANG Menggunakan AI/Opus Clip editing software",
+    "DILARANG REUPLOAD VIDEO TANPA EDITING TAMBAHAN"
+  ],
+  "durasi_detik": {
+    "min": 14,
+    "maks": 180,
+    "min_eksplisit": 15
+  },
+  "produk_masuk_maks_detik": 30,
+  "produk_wajib_dibahas": true,
+  "hook_maks_detik": 5,
+  "angle_disarankan": [
+    "Realita recovery setelah melahirkan.",
+    "Aktivitas ibu setelah melahirkan.",
+    "Perjalanan pemulihan ibu.",
+    "Edukasi masa nifas.",
+    "Momen ibu kembali menggendong bayi, berjalan, atau beraktivitas dengan nyaman.",
+    "Support system untuk ibu pasca melahirkan."
+  ],
+  "hashtags": [
+    "#KapsulIkanGabus",
+    "#ProtaBuminCareos",
+    "#SuplemenIkanGabus",
+    "#VitaminPascaMelahirkan",
+    "#protabuminvryc"
+  ],
+  "tags": [
+    "@protabumincareos_"
+  ],
+  "produk": {
+    "nama": "Protabumin Careos",
+    "link": "",
+    "wajib_disebut": true
+  }
+}
