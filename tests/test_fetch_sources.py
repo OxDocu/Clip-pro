@@ -10,6 +10,72 @@ import fetch_sources
 
 
 class TestFetchSources(unittest.TestCase):
+    def test_format_progress_includes_bytes_speed_and_eta(self):
+        text = fetch_sources.format_progress(
+            downloaded=60 * 1024 * 1024,
+            total=100 * 1024 * 1024,
+            started_at=10.0,
+            now=20.0,
+            start_bytes=10 * 1024 * 1024,
+        )
+        self.assertIn("60.0 MB / 100.0 MB", text)
+        self.assertIn("60.0%", text)
+        self.assertIn("5.00 MB/s", text)
+        self.assertIn("ETA 8s", text)
+
+    def test_stall_monitor_uses_fake_clock_and_stream(self):
+        class Clock:
+            def __init__(self):
+                self.value = 0.0
+
+            def __call__(self):
+                return self.value
+
+        clock = Clock()
+        output = io.StringIO()
+        monitor = fetch_sources._ProgressMonitor(
+            "https://cloud.example/folder/download",
+            total=200 * 1024 * 1024,
+            stall_timeout=120,
+            clock=clock,
+            stream=output,
+            start_bytes=50 * 1024 * 1024,
+        )
+        monitor.update(50 * 1024 * 1024)
+        clock.value = 119
+        monitor.check_stall()
+        clock.value = 121
+        with self.assertRaisesRegex(RuntimeError, "stall.*50\\.0 MB"):
+            monitor.check_stall()
+
+    def test_http_download_keeps_partial_and_reports_resume(self):
+        with tempfile.TemporaryDirectory(prefix="clippro-http-stall-") as tmp:
+            target = Path(tmp) / "archive.zip"
+            partial = target.with_name("archive.zip.part")
+
+            class StallResponse:
+                status = 200
+                headers = {"Content-Length": "10485760"}
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+                def read(self, size):
+                    raise TimeoutError("simulated stall")
+
+            with patch.object(fetch_sources.urllib.request, "urlopen",
+                              return_value=StallResponse()):
+                with self.assertRaisesRegex(
+                        RuntimeError, "File parsial dipertahankan"):
+                    fetch_sources._unduh_http(
+                        "https://cloud.example/download", target,
+                        stall_timeout=120, clock=lambda: 0.0)
+
+            self.assertTrue(partial.exists())
+
     def test_partial_download_is_not_treated_as_complete(self):
         with tempfile.TemporaryDirectory(prefix="clippro-fetch-test-") as tmp:
             output = Path(tmp)

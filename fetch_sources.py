@@ -20,11 +20,15 @@ import shutil
 import subprocess
 import sys
 import mimetypes
+import os
+import select
+import time
 import zipfile
 from html.parser import HTMLParser
 from pathlib import PurePosixPath
 from urllib.parse import urlsplit, urlunsplit
 import urllib.request
+import urllib.error
 from pathlib import Path
 
 POLA = [
@@ -37,6 +41,72 @@ POLA = [
     ("drive", re.compile(r"drive\.google\.com/open\?id=([\w-]+)")),
     ("nextcloud", re.compile(r"/index\.php/s/([\w]+)")),
 ]
+
+
+def format_progress(downloaded: int, total: int | None = None,
+                    started_at: float = 0.0, now: float | None = None,
+                    start_bytes: int = 0) -> str:
+    """Format ringkas progress unduhan untuk terminal/UI log."""
+    mb = 1024 * 1024
+    now = time.monotonic() if now is None else now
+    elapsed = max(0.0, now - started_at) if started_at else 0.0
+    delta_bytes = max(0, downloaded - start_bytes)
+    speed = (delta_bytes / mb) / elapsed if elapsed > 0 else 0.0
+    text = f"{downloaded / mb:.1f} MB"
+    if total:
+        percent = min(100.0, downloaded * 100.0 / total)
+        remaining = max(0, total - downloaded)
+        eta = (remaining / mb) / speed if speed > 0 else None
+        text += f" / {total / mb:.1f} MB ({percent:.1f}%"
+        text += f", {speed:.2f} MB/s"
+        if eta is not None:
+            text += f", ETA {eta:.0f}s"
+        text += ")"
+    else:
+        text += f" ({speed:.2f} MB/s)"
+    return text
+
+
+class _ProgressMonitor:
+    def __init__(self, source: str, total: int | None = None,
+                 stall_timeout: float = 120.0, interval: float = 5.0,
+                 clock=time.monotonic, stream=None, start_bytes: int = 0):
+        self.source = source
+        self.total = total
+        self.stall_timeout = stall_timeout
+        self.interval = interval
+        self.clock = clock
+        self.stream = stream or sys.stdout
+        self.start_bytes = start_bytes
+        self.started_at = clock()
+        self.last_activity = self.started_at
+        self.last_print = self.started_at
+        self.last_print_bytes = start_bytes
+        self.downloaded = start_bytes
+
+    def update(self, downloaded: int, force: bool = False) -> None:
+        now = self.clock()
+        if downloaded > self.downloaded:
+            self.downloaded = downloaded
+            self.last_activity = now
+        elapsed = now - self.last_print
+        bytes_since_print = downloaded - self.last_print_bytes
+        if force or elapsed >= self.interval or bytes_since_print >= 10 * 1024 * 1024:
+            line = ("  Progress " + self.source + ": " +
+                    format_progress(downloaded, self.total, self.started_at,
+                                    now, self.start_bytes))
+            print(line, file=self.stream, flush=True)
+            self.last_print = now
+            self.last_print_bytes = downloaded
+
+    def check_stall(self) -> None:
+        now = self.clock()
+        idle = now - self.last_activity
+        if idle >= self.stall_timeout:
+            mb = self.downloaded / (1024 * 1024)
+            raise RuntimeError(
+                f"Unduhan {self.source} stall: tidak ada byte baru selama "
+                f"{idle:.0f} detik; sudah turun {mb:.1f} MB.")
 
 
 def klasifikasi(url: str) -> tuple[str, str]:
@@ -53,16 +123,106 @@ def klasifikasi(url: str) -> tuple[str, str]:
     return ("file", url)
 
 
-def _unduh_http(url: str, target: Path) -> Path:
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+def _unduh_http(url: str, target: Path, source_label: str | None = None,
+                stall_timeout: float = 120.0,
+                clock=time.monotonic, stream=None) -> Path:
+    """Unduh HTTP ke file .part, resume via Range bila server mendukung."""
+    target = Path(target)
     target.parent.mkdir(parents=True, exist_ok=True)
-    with urllib.request.urlopen(req, timeout=60) as resp, open(target, "wb") as f:
-        while True:
-            chunk = resp.read(1 << 20)
-            if not chunk:
-                break
-            f.write(chunk)
-    return target
+    partial = target.with_name(target.name + ".part")
+    label = source_label or url
+    mode = "wb"
+    start = 0
+    if partial.exists() and partial.stat().st_size > 0:
+        start = partial.stat().st_size
+        print(
+            f"  Melanjutkan unduhan {label} dari {start / (1024 * 1024):.1f} MB "
+            "(HTTP Range).",
+            file=stream or sys.stdout, flush=True,
+        )
+    headers = {"User-Agent": "Mozilla/5.0"}
+    if start:
+        headers["Range"] = f"bytes={start}-"
+    req = urllib.request.Request(url, headers=headers)
+
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            status = getattr(resp, "status", 200)
+            content_length = resp.headers.get("Content-Length")
+            content_range = resp.headers.get("Content-Range")
+            total = None
+            if content_range:
+                match = re.search(r"/(\d+)$", content_range)
+                if match:
+                    total = int(match.group(1))
+            elif content_length and content_length.isdigit():
+                total = start + int(content_length) if status == 206 else int(content_length)
+
+            resumed = start > 0 and status == 206
+            if start and not resumed:
+                print(
+                    f"  Server tidak mendukung resume untuk {label}; "
+                    "retry berikutnya akan mengulang dari awal.",
+                    file=stream or sys.stdout, flush=True,
+                )
+                start = 0
+                if partial.exists():
+                    partial.unlink()
+
+            mode = "ab" if resumed else "wb"
+            downloaded = start if resumed else 0
+            monitor = _ProgressMonitor(
+                label, total=total, stall_timeout=stall_timeout,
+                clock=clock, stream=stream, start_bytes=downloaded,
+            )
+            monitor.update(downloaded)
+            try:
+                with open(partial, mode) as f:
+                    while True:
+                        monitor.check_stall()
+                        try:
+                            chunk = resp.read(1 << 20)
+                        except (TimeoutError, urllib.error.URLError) as e:
+                            monitor.check_stall()
+                            mb = downloaded / (1024 * 1024)
+                            raise RuntimeError(
+                                f"Unduhan {label} stall: tidak ada byte baru selama "
+                                f"{stall_timeout:.0f} detik; sudah turun {mb:.1f} MB."
+                            ) from e
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        f.flush()
+                        downloaded += len(chunk)
+                        monitor.update(downloaded)
+                        monitor.check_stall()
+            except RuntimeError:
+                raise
+
+            fstat = partial.stat().st_size
+            os.replace(partial, target)
+            print(
+                f"  Selesai: {label} - {fstat / (1024 * 1024):.1f} MB.",
+                file=stream or sys.stdout, flush=True,
+            )
+            return target
+    except RuntimeError as e:
+        if partial.exists():
+            mb = partial.stat().st_size / (1024 * 1024)
+            raise RuntimeError(
+                f"{e} File parsial dipertahankan sebagai {partial.name} "
+                f"({mb:.1f} MB); retry akan resume via HTTP Range "
+                "bila server mendukung."
+            ) from e
+        raise
+    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError) as e:
+        mb = partial.stat().st_size / (1024 * 1024) if partial.exists() else 0.0
+        detail = str(e)
+        raise RuntimeError(
+            f"Gagal mengunduh {label}; sudah turun {mb:.1f} MB. "
+            f"File parsial dipertahankan sebagai {partial.name}; "
+            f"retry akan resume via HTTP Range bila server mendukung. Detail: {detail}"
+        ) from e
 
 
 class _NextcloudShareParser(HTMLParser):
@@ -178,9 +338,22 @@ def _unduh_nextcloud(url: str, dir_tujuan: Path, nama: str) -> Path:
                     "Folder Nextcloud berhasil diunduh, tetapi tidak "
                     "berisi file yang bisa diekstrak.")
             penanda.write_text("complete\n", encoding="utf-8")
-        finally:
             if arsip.exists():
                 arsip.unlink()
+        except RuntimeError as e:
+            partial = arsip.with_name(arsip.name + ".part")
+            if arsip.exists():
+                print(
+                    f"  Arsip ZIP Nextcloud dipertahankan: {arsip} "
+                    "(ekstraksi dapat diulang)",
+                    flush=True,
+                )
+            elif partial.exists():
+                print(
+                    f"  File parsial Nextcloud dipertahankan: {partial}",
+                    flush=True,
+                )
+            raise
         print(f"  {len(hasil)} file dari folder Nextcloud dipindah ke "
               f"{dir_tujuan}")
         return hasil[0]
@@ -202,9 +375,57 @@ def _unduh_ytdlp(url: str, dir_tujuan: Path, nama: str) -> Path:
            "--merge-output-format", "mp4", "-o", pola_nama, url]
     if shutil.which("node"):
         cmd.extend(["--js-runtimes", "node"])
-    hasil = subprocess.run(cmd, capture_output=True, text=True)
-    if hasil.returncode != 0:
-        raise RuntimeError(f"yt-dlp gagal untuk {url}:\n{hasil.stderr[-500:]}")
+    try:
+        proses = subprocess.Popen(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, bufsize=1,
+        )
+    except OSError as e:
+        raise RuntimeError(f"yt-dlp gagal dijalankan untuk {url}: {e}") from e
+
+    output_tail: list[str] = []
+    last_activity = time.monotonic()
+    assert proses.stdout is not None
+    while proses.poll() is None:
+        try:
+            siap, _, _ = select.select([proses.stdout], [], [], 1.0)
+        except (OSError, ValueError):
+            siap = []
+        if siap:
+            baris = proses.stdout.readline()
+            if baris:
+                print(baris, end="", flush=True)
+                output_tail.append(baris)
+                output_tail[:] = output_tail[-20:]
+                last_activity = time.monotonic()
+        elif time.monotonic() - last_activity >= 120:
+            proses.terminate()
+            try:
+                proses.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proses.kill()
+                proses.wait()
+            raise RuntimeError(
+                f"yt-dlp stall untuk {url}: tidak ada output selama "
+                f"120 detik. File parsial yt-dlp dipertahankan jika ada; "
+                "retry biasanya melanjutkan dengan bagian .ytdl."
+            )
+    return_code = proses.wait()
+    try:
+        while True:
+            siap, _, _ = select.select([proses.stdout], [], [], 0.0)
+            if not siap:
+                break
+            baris = proses.stdout.readline()
+            if not baris:
+                break
+            print(baris, end="", flush=True)
+            output_tail.append(baris)
+    except (OSError, ValueError):
+        pass
+    tail = "".join(output_tail)[-500:]
+    if return_code != 0:
+        raise RuntimeError(f"yt-dlp gagal untuk {url}:\n{tail}")
     kandidat = sorted(dir_tujuan.glob(f"{nama}.*"))
     if not kandidat:
         raise RuntimeError(f"yt-dlp selesai tapi file tidak ditemukan: {nama}")

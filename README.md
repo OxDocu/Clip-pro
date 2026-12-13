@@ -82,6 +82,27 @@ potongan dibersihkan sebelum ekspor ulang; hasil render/output lain tidak
 dihapus. Catatan manusia ada di `output/potongan/potongan.md`, dengan
 manifest JSON di `output/potongan/manifest-potongan.json`.
 
+### Progress unduhan sumber
+
+Saat `fetch` mengunduh HTTP, Nextcloud, atau folder Nextcloud, terminal/UI
+menampilkan progress berkala yang di-flush langsung: ukuran terunduh/total,
+persen, kecepatan, dan ETA bila total diketahui. Unduhan HTTP/Nextcloud yang
+belum selesai disimpan sebagai file `.part` dan tidak dihitung sebagai file
+hasil. Unduhan berikutnya mencoba melanjutkan dengan HTTP Range; jika server
+tidak mendukung Range, unduhan dimulai dari awal. File `.part` tidak dihapus
+otomatis saat gagal atau tertahan.
+
+Contoh:
+
+    Progress https://cloud.example/index.php/s/share/download:
+    512.0 MB / 1598.4 MB (32.0%, 18.50 MB/s, ETA 59s)
+
+Unduhan yang tidak menghasilkan byte baru selama 120 detik dianggap stall,
+diakhiri dengan pesan sumber dan jumlah MB yang sudah turun. yt-dlp memakai
+progress bawaan secara live (tanpa `capture_output`), sedangkan gdown tetap
+menjalankan mode progress bawaan. Progress HTTP akan berprinsip berulang
+setiap 5 detik atau 10 MB.
+
 ### CLI Flags
 
 | Flag | Deskripsi |
