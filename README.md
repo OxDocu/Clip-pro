@@ -50,6 +50,23 @@ Aplikasi CLI Linux untuk ubah video 16:9 jadi klip pendek 9:16 (TikTok/Shorts/Re
 
     python3 clipforge.py --batch input/ --engine multi
 
+### Mode Project Clippo
+
+For campaign projects with multiple source videos and a brief, use the
+project workflow. Transcribe materials first, review and correct the cached
+transcripts in the UI, then select and approve segments:
+
+    python3 project.py init projects/campaign --nama "Campaign"
+    python3 project.py fetch projects/campaign
+    python3 project.py analyze projects/campaign
+    python3 project.py transcribe projects/campaign
+    python3 project_app.py
+
+In the UI, load the project, edit transcript segments under **2a. Transkrip
+dan validasi bahan**, then run **3. Pilih segmen**. Existing transcript
+caches are kept and reused; transcript edits are saved to the same cache.
+After editing, run `select` again because existing candidates are stale.
+
 ### CLI Flags
 
 | Flag | Deskripsi |

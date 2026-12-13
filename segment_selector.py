@@ -77,27 +77,99 @@ def muat_transkrip(folder: Path, video: Path, model=None) -> list[dict]:
     cache_dir.mkdir(parents=True, exist_ok=True)
     cache = cache_dir / (video.stem + ".json")
     if cache.exists():
-        return json.loads(cache.read_text(encoding="utf-8"))
+        return json.loads(cache.read_text(encoding="utf-8-sig"))
 
     import clipforge  # impor berat (cv2/faster-whisper) — ditunda sampai perlu
     from faster_whisper import WhisperModel
 
     if model is None:
-        try:
-            model = WhisperModel(clipforge.WHISPER_MODEL, device="cpu",
-                                 compute_type="int8", local_files_only=True)
-        except Exception:
-            # Model belum ada di cache lokal (pemakaian pertama):
-            # unduh dari HuggingFace.
-            print("Model Whisper belum ada — mengunduh dulu "
-                  "(sekali saja, ±150 MB) ...")
-            os.environ["HF_HUB_OFFLINE"] = "0"
-            model = WhisperModel(clipforge.WHISPER_MODEL, device="cpu",
-                                 compute_type="int8", local_files_only=False)
+        model = buat_model_whisper(WhisperModel, clipforge)
     segs = clipforge.transcribe(video, model)
     cache.write_text(json.dumps(segs, indent=1, ensure_ascii=False),
                      encoding="utf-8")
     return segs
+
+
+def buat_model_whisper(whisper_model=None, clipforge_module=None):
+    """Muat model Whisper hanya saat ada bahan yang belum punya cache."""
+    if whisper_model is None:
+        from faster_whisper import WhisperModel as whisper_model
+    if clipforge_module is None:
+        import clipforge as clipforge_module
+    try:
+        return whisper_model(clipforge_module.WHISPER_MODEL, device="cpu",
+                             compute_type="int8", local_files_only=True)
+    except Exception:
+        print("Model Whisper belum ada — mengunduh dulu "
+              "(sekali saja, ±150 MB) ...")
+        os.environ["HF_HUB_OFFLINE"] = "0"
+        return whisper_model(clipforge_module.WHISPER_MODEL, device="cpu",
+                             compute_type="int8", local_files_only=False)
+
+
+def transkrip_semua(folder: Path, model=None) -> tuple[int, int]:
+    """Buat cache untuk semua bahan video tanpa menimpa cache yang ada."""
+    folder = Path(folder)
+    bahan = daftar_bahan(folder)
+    belum_dicache = [
+        video for video in bahan
+        if not (folder / "transkrip" / f"{video.stem}.json").exists()
+    ]
+    if belum_dicache and model is None:
+        model = buat_model_whisper()
+    for video in belum_dicache:
+        muat_transkrip(folder, video, model=model)
+    return len(belum_dicache), len(bahan) - len(belum_dicache)
+
+
+def perbarui_kata_segmen(seg: dict, teks: str) -> None:
+    """Selaraskan label kata tanpa mengubah timing bila jumlah token tetap."""
+    kata_baru = teks.split()
+    kata_lama = seg.get("words") or []
+    if not kata_baru:
+        seg["words"] = []
+        return
+    if len(kata_baru) == len(kata_lama):
+        seg["words"] = [
+            {**word, "word": token}
+            for word, token in zip(kata_lama, kata_baru)
+        ]
+        return
+
+    mulai = float(seg["start"])
+    selesai = float(seg["end"])
+    bobot = [max(len(token), 1) for token in kata_baru]
+    total = sum(bobot)
+    durasi = selesai - mulai
+    posisi = mulai
+    words = []
+    for index, (token, weight) in enumerate(zip(kata_baru, bobot)):
+        akhir = (selesai if index == len(kata_baru) - 1
+                 else posisi + durasi * weight / total)
+        words.append({"word": token, "start": posisi, "end": akhir})
+        posisi = akhir
+    seg["words"] = words
+
+
+def ganti_teks_transkrip(segs: list[dict], cari: str,
+                         ganti: str) -> tuple[list[dict], int]:
+    """Ganti teks case-insensitive pada semua segmen, lalu selaraskan kata."""
+    import re
+
+    if not cari:
+        raise ValueError("Teks yang dicari tidak boleh kosong.")
+    pola = re.compile(re.escape(cari), re.IGNORECASE)
+    hasil = []
+    jumlah = 0
+    for seg in segs:
+        baru = dict(seg)
+        teks_baru, count = pola.subn(ganti, str(seg.get("text", "")))
+        jumlah += count
+        baru["text"] = teks_baru
+        if count:
+            perbarui_kata_segmen(baru, teks_baru)
+        hasil.append(baru)
+    return hasil, jumlah
 
 
 def ratakan_kata(segs: list[dict]) -> list[dict]:
@@ -394,6 +466,9 @@ def pilih_kandidat(folder: Path, model=None) -> list[dict]:
         json.dumps(terpilih, indent=2, ensure_ascii=False), encoding="utf-8")
     (folder / "kandidat-segmen.md").write_text(
         _kandidat_md(folder, terpilih), encoding="utf-8")
+    marker = folder / ".kandidat-transkrip-basi"
+    if marker.exists():
+        marker.unlink()
     return terpilih
 
 

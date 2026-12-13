@@ -117,6 +117,91 @@ class TestSelector(ProjectFixture):
             self.assertLessEqual(k["produk_ke"], 30)
         self.assertTrue((self.dir / "kandidat-segmen.md").exists())
 
+    def test_select_menghapus_penanda_transkrip_basi(self):
+        marker = self.dir / ".kandidat-transkrip-basi"
+        marker.write_text("Cache transkrip diedit.\n", encoding="utf-8")
+        kandidat = sel.pilih_kandidat(self.dir)
+        self.assertTrue(kandidat)
+        self.assertFalse(marker.exists())
+
+    def test_select_memakai_cache_edit_tanpa_transkrip_ulang(self):
+        edited = json.loads(json.dumps(SEGS_A))
+        edited[1]["text"] = "nah protabumin careos ini kapsul ikan gabus"
+        (self.dir / "transkrip" / "bahan-a.json").write_text(
+            json.dumps(edited), encoding="utf-8")
+        with mock.patch.object(
+                sel, "buat_model_whisper",
+                side_effect=AssertionError("cache harus dipakai")):
+            kandidat = sel.pilih_kandidat(self.dir)
+        self.assertTrue(kandidat)
+        self.assertTrue(any("protabumin careos" in k["cuplikan"]
+                            for k in kandidat))
+
+    def test_perintah_transkrip_mempertahankan_cache_yang_sudah_ada(self):
+        sebelum = {
+            path.name: path.read_bytes()
+            for path in (self.dir / "transkrip").glob("*.json")
+        }
+        with mock.patch.object(
+                sel, "buat_model_whisper",
+                side_effect=AssertionError("cache tidak boleh ditimpa")):
+            baru, dilewati = sel.transkrip_semua(self.dir)
+        self.assertEqual((baru, dilewati), (0, 2))
+        self.assertEqual(
+            {path.name: path.read_bytes()
+             for path in (self.dir / "transkrip").glob("*.json")},
+            sebelum)
+        self.assertFalse((self.dir / "kandidat-segmen.json").exists())
+
+    def test_cache_json_dengan_bom_bisa_dibaca(self):
+        cache = self.dir / "transkrip" / "bahan-a.json"
+        cache.write_text("\ufeff" + json.dumps(SEGS_A), encoding="utf-8")
+        segs = sel.muat_transkrip(self.dir, self.dir / "bahan" / "bahan-a.mp4")
+        self.assertEqual(segs[0]["text"], SEGS_A[0]["text"])
+
+    def test_ganti_global_memperbarui_teks_segmen_dan_kata(self):
+        segs = buat_segs([
+            (0.0, 20.0, "protobomin notrimom"),
+            (20.0, 40.0, "PROTOBOMIN notrimom"),
+        ])
+        diganti, jumlah = sel.ganti_teks_transkrip(
+            segs, "protobomin", "protabumin")
+        diganti, jumlah_kedua = sel.ganti_teks_transkrip(
+            diganti, "notrimom", "nutrimom")
+        self.assertEqual(jumlah, 2)
+        self.assertEqual(jumlah_kedua, 2)
+        self.assertEqual(diganti[0]["text"], "protabumin nutrimom")
+        self.assertEqual(
+            [word["word"] for word in diganti[1]["words"]],
+            ["protabumin", "nutrimom"])
+        self.assertEqual(
+            [(word["start"], word["end"]) for word in diganti[0]["words"]],
+            [(word["start"], word["end"]) for word in segs[0]["words"]])
+
+    def test_salah_dengar_nama_produk_dibenarkan_menghasilkan_kandidat(self):
+        aturan = json.loads(json.dumps(self.aturan))
+        aturan["produk"]["nama"] = "Protabumin Nutrimom"
+        aturan["produk"]["wajib_disebut"] = True
+        aturan["produk_wajib_dibahas"] = True
+        aturan["hashtags"] = []
+        (self.dir / "aturan.json").write_text(
+            json.dumps(aturan), encoding="utf-8")
+        segs = buat_segs([
+            (0.0, 30.0, "protobomin notrimom kapsul ikan gabus untuk "
+                        "pemulihan ibu setelah melahirkan dengan nyaman"),
+        ])
+        cache = self.dir / "transkrip" / "bahan-a.json"
+        cache.write_text(json.dumps(segs), encoding="utf-8")
+        kandidat_awal = sel.pilih_kandidat(self.dir)
+        self.assertFalse(any(k["file"] == "bahan-a.mp4"
+                             for k in kandidat_awal))
+
+        koreksi, _ = sel.ganti_teks_transkrip(segs, "protobomin", "protabumin")
+        koreksi, _ = sel.ganti_teks_transkrip(koreksi, "notrimom", "nutrimom")
+        cache.write_text(json.dumps(koreksi), encoding="utf-8")
+        kandidat = sel.pilih_kandidat(self.dir)
+        self.assertTrue(any(k["file"] == "bahan-a.mp4" for k in kandidat))
+
     def test_setujui(self):
         kandidat = sel.pilih_kandidat(self.dir)
         terpilih = sel.setujui(self.dir, [kandidat[0]["id"]])

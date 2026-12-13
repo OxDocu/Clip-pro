@@ -4,6 +4,7 @@ Pemakaian:
     python3 project.py init <folder> --nama "Nama Campaign"
     python3 project.py fetch <folder-project>
     python3 project.py analyze <folder-project>
+    python3 project.py transcribe <folder-project>
     python3 project.py select <folder-project>
     python3 project.py approve <folder-project> S01,S03
     python3 project.py build <folder-project> [--caption|--tanpa-caption]
@@ -14,7 +15,8 @@ Pemakaian:
 Alur: init -> isi project.yaml + brief.txt -> fetch (unduh semua
 sumber multi-jenis) -> analyze (brief jadi aturan.json +
 ringkasan-brief.md untuk diperiksa operator sebelum produksi) ->
-select (kandidat segmen dinilai pakai aturan brief) -> approve
+transcribe (cache semua bahan; cache lama dipertahankan) -> edit/validasi
+transkrip di UI -> select (kandidat segmen dinilai pakai aturan brief) -> approve
 (operator memilih segmen) -> build (render klip 9:16, caption
 opsional) -> check (kepatuhan vs brief) -> pack (paket pengajuan
 Clippo: caption + daftar URL per batch maks 10). Alternatif render:
@@ -106,6 +108,14 @@ def cmd_analyze(args) -> int:
     return 0
 
 
+def cmd_transcribe(args) -> int:
+    import segment_selector
+    baru, dilewati = segment_selector.transkrip_semua(Path(args.folder))
+    print(f"Transkrip selesai: {baru} bahan ditranskrip, "
+          f"{dilewati} cache dipakai/tidak berubah.")
+    return 0
+
+
 def cmd_select(args) -> int:
     import segment_selector
     kandidat = segment_selector.pilih_kandidat(Path(args.folder))
@@ -185,6 +195,11 @@ def main() -> int:
     p.add_argument("folder")
     p.add_argument("--tanpa-gemini", action="store_true")
     p.set_defaults(fn=cmd_analyze)
+
+    p = sub.add_parser("transcribe", help="Transkrip bahan ke cache tanpa "
+                       "memilih kandidat")
+    p.add_argument("folder")
+    p.set_defaults(fn=cmd_transcribe)
 
     p = sub.add_parser("select", help="Pilih kandidat segmen dari bahan "
                                       "berdasarkan aturan brief")
