@@ -510,6 +510,14 @@ def render_klip(folder, mode_caption):
     yield from _stream_cmd(args)
 
 
+def ekspor_potongan(folder):
+    folder = (folder or "").strip()
+    if not folder:
+        yield "Isi dulu Folder project."
+        return
+    yield from _stream_cmd(["export-pieces", folder])
+
+
 def cek_kepatuhan(folder):
     folder = (folder or "").strip()
     if not folder:
@@ -863,6 +871,7 @@ def build_ui():
             label="Caption klip (matikan bila bahan sudah ada caption bakar)")
         with gr.Row():
             btn_build = gr.Button("Render Klip (build)")
+            btn_export_pieces = gr.Button("Ekspor Potongan")
             btn_guide = gr.Button("Buat Panduan CapCut (guide)")
 
         gr.Markdown("## 5. Cek dan kemas")
@@ -924,6 +933,8 @@ def build_ui():
             [status, daftar, centang, candidate_stale_warning])
         btn_approve.click(setujui, [folder, centang], [status])
         btn_build.click(render_klip, [folder, mode_caption], [status])
+        btn_export_pieces.click(
+            ekspor_potongan, [folder], [status])
         btn_guide.click(buat_panduan, [folder], [status, laporan])
         btn_check.click(cek_kepatuhan, [folder], [status, laporan])
         btn_pack.click(buat_paket, [folder], [status])

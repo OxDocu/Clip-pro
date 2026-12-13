@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -25,6 +26,7 @@ import brief_analyzer
 import compliance
 import gemini_client
 import guide
+import piece_exporter
 import segment_selector as sel
 import submission
 
@@ -247,6 +249,128 @@ class TestCompliance(ProjectFixture):
         self.assertTrue(laporan["catatan_operator"])
         self.assertEqual(laporan["catatan_operator"][0]["kode"], "larangan_ai")
         self.assertTrue((self.dir / "laporan-kepatuhan.md").exists())
+
+
+class TestPieceExporter(ProjectFixture):
+    def _buat_video(self, nama, width, height):
+        ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            self.skipTest("ffmpeg tidak tersedia")
+        video = self.dir / "bahan" / nama
+        subprocess.run([
+            ffmpeg, "-y", "-v", "error",
+            "-f", "lavfi", "-i",
+            f"color=c=red:s={width}x{height}:d=2:r=30",
+            "-f", "lavfi", "-i",
+            "sine=frequency=440:duration=2",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-shortest", str(video),
+        ], capture_output=True, timeout=60, check=True)
+        return video
+
+    def _aproval(self, segmen):
+        (self.dir / "segmen-terpilih.json").write_text(
+            json.dumps({"terpilih": segmen}, indent=2, ensure_ascii=False),
+            encoding="utf-8")
+
+    def test_belum_approve_pesan_jelas(self):
+        with self.assertRaisesRegex(
+                ValueError, "Belum ada segmen disetujui.*approve"):
+            piece_exporter.ekspor_potongan(self.dir)
+
+    def test_reexport_membersihkan_file_basi(self):
+        potongan = self.dir / "output" / "potongan"
+        potongan.mkdir(parents=True)
+        (potongan / "basi.mp4").write_bytes(b"basi")
+        (self.dir / "segmen-terpilih.json").write_text(
+            '{"terpilih": []}', encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Belum ada segmen disetujui"):
+            piece_exporter.ekspor_potongan(self.dir)
+        # Folder lama tidak dibersihkan ketika belum ada segmen sah:
+        # ini sengaja membatasi pembersihan hanya pada ekspor yang valid.
+        self.assertTrue((potongan / "basi.mp4").exists())
+
+    def test_reexport_valid_membersihkan_file_basi(self):
+        potongan = self.dir / "output" / "potongan"
+        potongan.mkdir(parents=True)
+        (potongan / "basi.mp4").write_bytes(b"basi")
+        if not shutil.which("ffmpeg"):
+            self.skipTest("ffmpeg tidak tersedia")
+        video = self._buat_video("horizontal.mp4", 160, 90)
+        self._aproval([{
+            "id": "S01", "file": video.name, "mulai": 0.0,
+            "selesai": 1.0, "durasi": 1.0, "skor": 7,
+            "alasan": ["Hook kuat"], "cuplikan": "ucapan contoh",
+        }])
+        hasil = piece_exporter.ekspor_potongan(self.dir)
+        self.assertEqual(hasil["berhasil"], 1)
+        self.assertFalse((potongan / "basi.mp4").exists())
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg tidak tersedia")
+    def test_potongan_horizontal_dan_vertikal_pertahankan_dimensi(self):
+        horizontal = self._buat_video("horizontal.mp4", 160, 90)
+        vertikal = self._buat_video("vertikal.mp4", 90, 160)
+        ffprobe = shutil.which("ffprobe")
+        if not ffprobe:
+            self.skipTest("ffprobe tidak tersedia")
+        self._aproval([
+            {"id": "S01", "file": horizontal.name,
+             "mulai": 0.0, "selesai": 1.0, "durasi": 1.0,
+             "skor": 8, "alasan": ["Isi"], "cuplikan": "horizontal"},
+            {"id": "S02", "file": vertikal.name,
+             "mulai": 0.0, "selesai": 1.0, "durasi": 1.0,
+             "skor": 9, "alasan": ["CTA"], "cuplikan": "vertikal"},
+        ])
+        hasil = piece_exporter.ekspor_potongan(self.dir)
+        self.assertEqual(hasil["berhasil"], 2)
+        manifest = json.loads(
+            (self.dir / "output" / "potongan" / "manifest-potongan.json")
+            .read_text(encoding="utf-8"))
+        self.assertEqual(manifest["jumlah_berhasil"], 2)
+        md = (self.dir / "output" / "potongan" / "potongan.md").read_text(
+            encoding="utf-8")
+        self.assertIn("00:00.000", md)
+        self.assertIn("horizontal", md)
+        self.assertIn("vertikal", md)
+        for entry in manifest["potongan"]:
+            video_output = self.dir / entry["file"]
+            r = subprocess.run([
+                ffprobe, "-v", "error", "-select_streams", "v:0",
+                "-show_entries", "stream=width,height",
+                "-of", "json", str(video_output),
+            ], capture_output=True, text=True, timeout=30, check=True)
+            stream = json.loads(r.stdout)["streams"][0]
+            if entry["sumber"] == "horizontal.mp4":
+                self.assertEqual((stream["width"], stream["height"]), (160, 90))
+            else:
+                self.assertEqual((stream["width"], stream["height"]), (90, 160))
+            data = json.loads(subprocess.run([
+                ffprobe, "-v", "error", "-show_entries",
+                "stream=codec_type:stream_tags=rotate",
+                "-of", "json", str(video_output),
+            ], capture_output=True, text=True, timeout=30, check=True).stdout)
+            codec_types = [
+                stream["codec_type"] for stream in data["streams"]
+            ]
+            self.assertIn("video", codec_types)
+            self.assertIn("audio", codec_types)
+
+    def test_bahan_hilang_dilanjutkan(self):
+        if not shutil.which("ffmpeg"):
+            self.skipTest("ffmpeg tidak tersedia")
+        video = self._buat_video("ada.mp4", 160, 90)
+        self._aproval([
+            {"id": "S01", "file": "hilang.mp4",
+             "mulai": 0.0, "selesai": 1.0, "durasi": 1.0},
+            {"id": "S02", "file": video.name,
+             "mulai": 0.0, "selesai": 1.0, "durasi": 1.0,
+             "cuplikan": "tetap diekspor"},
+        ])
+        hasil = piece_exporter.ekspor_potongan(self.dir)
+        self.assertEqual(hasil["berhasil"], 1)
+        self.assertEqual(hasil["gagal"], 1)
+        self.assertTrue(any("tidak ditemukan" in x
+                            for x in hasil["daftar_gagal"]))
 
 
 class TestSubmission(ProjectFixture):

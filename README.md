@@ -67,6 +67,21 @@ dan validasi bahan**, then run **3. Pilih segmen**. Existing transcript
 caches are kept and reused; transcript edits are saved to the same cache.
 After editing, run `select` again because existing candidates are stale.
 
+### Ekspor potongan project tanpa reframe
+
+Setelah segmen dipilih dan disetujui, ekspor potongan terpisah:
+
+    python3 project.py export-pieces projects/campaign
+
+UI menyediakan tombol **Ekspor Potongan** di samping **Render Klip**.
+Potongan disimpan di `output/potongan/` dan dikelompokkan per peran
+(`hook`, `isi`, `cta`, `b-roll`, `testimoni`, atau `umum/lainnya`). Ekspor
+ini re-encode H.264/AAC dengan FFmpeg, menjaga dimensi/framing sumber dan
+audio, tanpa scale, crop, reframe, hook overlay, atau subtitle bakar. Folder
+potongan dibersihkan sebelum ekspor ulang; hasil render/output lain tidak
+dihapus. Catatan manusia ada di `output/potongan/potongan.md`, dengan
+manifest JSON di `output/potongan/manifest-potongan.json`.
+
 ### CLI Flags
 
 | Flag | Deskripsi |

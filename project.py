@@ -8,6 +8,7 @@ Pemakaian:
     python3 project.py select <folder-project>
     python3 project.py approve <folder-project> S01,S03
     python3 project.py build <folder-project> [--caption|--tanpa-caption]
+    python3 project.py export-pieces <folder-project>
     python3 project.py check <folder-project>
     python3 project.py pack <folder-project>
     python3 project.py guide <folder-project>
@@ -178,6 +179,22 @@ def cmd_guide(args) -> int:
     return 0
 
 
+def cmd_export_pieces(args) -> int:
+    import piece_exporter
+    try:
+        hasil = piece_exporter.ekspor_potongan(Path(args.folder))
+    except (FileNotFoundError, ValueError) as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    print(f"{hasil['berhasil']} potongan berhasil, "
+          f"{hasil['gagal']} gagal -> {hasil['folder']}")
+    for pesan in hasil["daftar_gagal"]:
+        print(f"  GAGAL: {pesan}")
+    print(f"Catatan: {hasil['folder']}/potongan.md")
+    print(f"Manifest: {hasil['manifest']}")
+    return 1 if hasil["gagal"] and not hasil["berhasil"] else 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Mode project Clippo — clip-pro")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -232,6 +249,12 @@ def main() -> int:
                                      "untuk potong sendiri di CapCut")
     p.add_argument("folder")
     p.set_defaults(fn=cmd_guide)
+
+    p = sub.add_parser(
+        "export-pieces",
+        help="Ekspor potongan terpisah tanpa crop/reframe/subtitle")
+    p.add_argument("folder")
+    p.set_defaults(fn=cmd_export_pieces)
 
     args = ap.parse_args()
     return args.fn(args)
