@@ -84,6 +84,75 @@ class ProjectFixture(unittest.TestCase):
 
 
 class TestSelector(ProjectFixture):
+    def test_mode_produk_akhir_isi_tanpa_produk_tidak_dikalahkan_produk(self):
+        aturan = json.loads(json.dumps(self.aturan))
+        aturan["produk_posisi"] = "akhir"
+        frasa = sel.kata_kunci_produk(aturan)
+        angle = sel.kata_angle(aturan)
+        kata = sel.ratakan_kata(buat_segs([
+            (0.0, 30.0, "cerita masa kecil ikut ayah mendalang "
+                        "tentang kehidupan sekolah"),
+        ]))
+        isi = sel.nilai_kandidat(kata, 0.0, 30.0, aturan, frasa, angle)
+
+        kata_ngaco = sel.ratakan_kata(buat_segs([
+            (0.0, 30.0, "protabumin careos pembahasan ngaco selesai"),
+        ]))
+        ngaco = sel.nilai_kandidat(
+            kata_ngaco, 0.0, 30.0, aturan, frasa, angle)
+        self.assertGreater(isi["skor"], ngaco["skor"])
+        self.assertFalse(any("+10" in a for a in ngaco["alasan"]))
+
+    def test_dedupe_overlap_lebih_dari_lima_puluh_persen(self):
+        kandidat = [
+            {"file": "a.mp4", "mulai": 0.0, "selesai": 40.0, "skor": 8.0},
+            {"file": "a.mp4", "mulai": 10.0, "selesai": 35.0, "skor": 5.0},
+            {"file": "a.mp4", "mulai": 40.0, "selesai": 50.0, "skor": 4.0},
+        ]
+        hasil = sel.buang_tumpang_tindih(kandidat)
+        self.assertEqual(len(hasil), 2)
+        self.assertEqual(hasil[0]["skor"], 8.0)
+
+    def test_momen_stopword_tidak_memberi_skor_dan_tampil_frasa(self):
+        aturan = json.loads(json.dumps(self.aturan))
+        aturan["momen_wajib"] = ["laki punya tidak"]
+        segs = buat_segs([
+            (0.0, 30.0, "laki punya tidak"),
+        ])
+        kata = sel.ratakan_kata(segs)
+        nilai = sel.nilai_kandidat(
+            kata, 0.0, 30.0, aturan,
+            sel.kata_kunci_produk(aturan), sel.kata_angle(aturan))
+        self.assertFalse(any("Momen wajib cocok" in a for a in nilai["alasan"]))
+
+    def test_momen_frasal_tampil_utuh(self):
+        aturan = json.loads(json.dumps(self.aturan))
+        aturan["produk_posisi"] = "akhir"
+        aturan["momen_wajib"] = ["cerita masa kecil ikut ayah mendalang"]
+        segs = buat_segs([
+            (0.0, 30.0, "cerita masa kecil ikut ayah mendalang"),
+        ])
+        nilai = sel.nilai_kandidat(
+            sel.ratakan_kata(segs), 0.0, 30.0, aturan,
+            sel.kata_kunci_produk(aturan), sel.kata_angle(aturan))
+        alasan = " ".join(nilai["alasan"])
+        self.assertIn("cerita masa kecil ikut ayah mendalang", alasan)
+        self.assertNotIn("Momen wajib cocok: ['kecil'", alasan)
+
+    def test_formatter_progress_bahan_memuat_i_n_eta_elapsed(self):
+        teks = sel.format_progress_bahan(
+            2, 4, "bahan.mp4", started_at=100.0, now=130.0,
+            selesai_item=False)
+        self.assertIn("2/4", teks)
+        self.assertIn("bahan.mp4", teks)
+        self.assertIn("elapsed 30s", teks)
+        self.assertIn("ETA", teks)
+        cache = sel.format_progress_bahan(
+            3, 4, "cache.mp4", started_at=100.0, now=100.0,
+            selesai_item=True, cache=True)
+        self.assertIn("100%", cache)
+        self.assertIn("cache selesai seketika", cache)
+
     def test_produk_akhir_tidak_menolak_isi_tanpa_produk(self):
         aturan = json.loads(json.dumps(self.aturan))
         aturan["produk_posisi"] = "akhir"
