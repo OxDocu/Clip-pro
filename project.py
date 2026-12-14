@@ -193,6 +193,63 @@ def cmd_guide(args) -> int:
     return 0
 
 
+def cmd_import_clippo(args) -> int:
+    import clippo_import
+    try:
+        if not args.folder:
+            raise clippo_import.ClippoImportError(
+                "Folder project wajib diberikan: "
+                "python project.py import-clippo <url> <folder>")
+        if args.from_html:
+            raw = Path(args.from_html).read_text(
+                encoding="utf-8", errors="replace")
+            source = raw
+            url = args.url or ""
+        elif args.from_text:
+            raw = Path(args.from_text).read_text(
+                encoding="utf-8", errors="replace")
+            source = raw
+            url = args.url or ""
+        else:
+            url = args.url
+            if not url:
+                raise clippo_import.ClippoImportError(
+                    "URL campaign diperlukan bila tidak memakai "
+                    "--from-html atau --from-text.")
+            source = clippo_import.dari_url(url)
+        data = clippo_import.parse_campaign_text(source, campaign_url=url)
+        output = clippo_import.impor_ke_folder(data, args.folder)
+    except (clippo_import.ClippoImportError, OSError, ValueError) as exc:
+        print(f"IMPOR CLIPPO GAGAL: {exc}", file=sys.stderr)
+        return 1
+
+    print(f"Project diimpor ke: {output['folder']}")
+    print(f"Manifest: {output['project_yaml']}")
+    print(f"Brief: {output['brief']}")
+    print(f"Ringkasan untuk diperiksa: {output['ringkasan']}")
+    print("Belum ada fetch/unduhan bahan; hasil hanya dibuat untuk "
+          "pemeriksaan operator.")
+
+    folder = Path(args.folder)
+    try:
+        m = project_manifest.muat_manifest(folder / "project.yaml")
+        raw = __import__("yaml").safe_load(
+            (folder / "project.yaml").read_text(encoding="utf-8"))
+        warnings = project_manifest.validasi_manifest(m, raw)
+    except Exception as exc:
+        print(f"Validasi otomatis gagal: {exc}", file=sys.stderr)
+        return 1
+    keras = [w for w in warnings if w["level"] == "keras"]
+    peringatan = [w for w in warnings if w["level"] != "keras"]
+    for w in keras:
+        print(f"PERINGATAN KERAS [{w['kode']}]: {w['pesan']}")
+    for w in peringatan:
+        print(f"PERINGATAN [{w['kode']}]: {w['pesan']}")
+    print(f"Validasi otomatis: {len(keras)} peringatan keras, "
+          f"{len(peringatan)} peringatan.")
+    return 1 if keras else 0
+
+
 def cmd_validate(args) -> int:
     folder = Path(args.folder)
     yaml_path = folder / "project.yaml"
@@ -311,6 +368,18 @@ def main() -> int:
         "--only",
         help="Ekspor hanya id segmen terpilih, dipisahkan koma (mis. S07,S08)")
     p.set_defaults(fn=cmd_export_pieces)
+
+    p = sub.add_parser(
+        "import-clippo",
+        help="Impor halaman campaign Clippo menjadi project.yaml v2")
+    p.add_argument("url", nargs="?")
+    p.add_argument("folder", nargs="?")
+    source = p.add_mutually_exclusive_group()
+    source.add_argument("--from-html", metavar="FILE",
+                        help="Parse HTML yang disimpan dari halaman campaign")
+    source.add_argument("--from-text", metavar="FILE",
+                        help="Parse teks/paste yang disimpan dari halaman campaign")
+    p.set_defaults(fn=cmd_import_clippo)
 
     args = ap.parse_args()
     return args.fn(args)

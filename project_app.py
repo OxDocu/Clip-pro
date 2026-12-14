@@ -109,6 +109,54 @@ def buat_baru(folder, nama):
             "dan brief.txt, lalu jalankan: fetch, analyze")
 
 
+def impor_clippo_ui(folder, nama, url, pasted):
+    """Impor ke folder, tampilkan ringkasan, dan jangan menjalankan fetch."""
+    import clippo_import
+
+    folder = (folder or "").strip()
+    url = (url or "").strip()
+    pasted = (pasted or "").strip()
+    if not folder:
+        return "Isi dulu Folder project.", "", ""
+    if not url and not pasted:
+        return "Isi URL campaign atau tempel HTML/teks halaman.", "", ""
+    try:
+        if pasted:
+            raw = pasted
+        else:
+            raw = clippo_import.dari_url(url)
+        data = clippo_import.parse_campaign_text(raw, campaign_url=url)
+        if not str(data["campaign"]["nama"]).strip():
+            data["campaign"]["nama"] = (nama or "").strip()
+            data["nama"] = (nama or "").strip()
+        if not data["campaign"]["nama"] and (nama or "").strip():
+            data["campaign"]["nama"] = nama.strip()
+            data["nama"] = nama.strip()
+        output = clippo_import.impor_ke_folder(data, folder)
+        m = project_manifest.muat_manifest(Path(folder) / "project.yaml")
+        yaml_data = yaml.safe_load(
+            (Path(folder) / "project.yaml").read_text(encoding="utf-8"))
+        warnings = project_manifest.validasi_manifest(m, yaml_data)
+    except (clippo_import.ClippoImportError, OSError, ValueError,
+            yaml.YAMLError) as exc:
+        return f"IMPOR CLIPPO GAGAL: {exc}", "", ""
+
+    keras = [w for w in warnings if w["level"] == "keras"]
+    for_manual = [w for w in warnings if w["kode"] == "perlu_cek_manual"]
+    lines = [f"Impor selesai: {output['folder']}",
+             "Belum ada fetch/unduhan bahan.",
+             f"Ringkasan: {output['ringkasan']}",
+             f"Validasi otomatis: {len(keras)} peringatan keras."]
+    for w in keras:
+        lines.append(f"PERINGATAN KERAS [{w['kode']}]: {w['pesan']}")
+    for w in for_manual:
+        if w not in keras:
+            lines.append(f"PERINGATAN [{w['kode']}]: {w['pesan']}")
+    summary = _baca(output["ringkasan"])
+    yaml_text = _baca(output["project_yaml"])
+    return "\n".join(lines), summary, yaml_text
+
+
 def muat(folder):
     folder = (folder or "").strip()
     if not folder:
@@ -773,6 +821,20 @@ def build_ui():
             btn_muat = gr.Button("Muat Project")
         status = gr.Textbox(label="Hasil / pesan", lines=4)
 
+        with gr.Accordion("Impor campaign dari Clippo", open=True):
+            clippo_url = gr.Textbox(
+                label="URL campaign Clippo",
+                placeholder="https://app.clippo.id/campaigns/<id>")
+            clippo_paste = gr.Textbox(
+                label="HTML/teks halaman (fallback login-gated)",
+                placeholder="Tempel HTML atau teks campaign bila login diperlukan",
+                lines=8)
+            btn_import_clippo = gr.Button(
+                "Impor dari Clippo", variant="primary")
+            clippo_summary = gr.Textbox(
+                label="Ringkasan untuk diperiksa",
+                lines=14)
+
         with gr.Accordion("1. Isi project.yaml dan brief.txt", open=True):
             gr.Markdown(
                 "Sumber video adalah video yang akan dipotong. Aset campaign "
@@ -890,6 +952,11 @@ def build_ui():
         btn_muat.click(muat, [folder],
                        [status, yaml_box, brief_box, ringkasan,
                         source_url_box, asset_url_box])
+        btn_import_clippo.click(
+            impor_clippo_ui,
+            [folder, nama, clippo_url, clippo_paste],
+            [status, clippo_summary, yaml_box],
+            queue=False)
         btn_add_source.click(
             tambah_link_sumber, [source_url_box], [source_url_box],
             queue=False)

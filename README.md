@@ -85,6 +85,38 @@ Validasi manifest:
 
     python3 project.py validate projects/campaign
 
+### Impor campaign Clippo
+
+Impor halaman campaign Clippo ke project skema v2 tanpa menjalankan fetch,
+sehingga hasil dapat diperiksa operator sebelum bahan diunduh:
+
+    python3 project.py import-clippo \
+      https://app.clippo.id/campaigns/<id> projects/campaign
+
+Halaman Clippo login-gated dapat diambil memakai Cookie sesi melalui
+environment variable, tanpa menyimpan Cookie atau password di repository:
+
+    export CLIPPO_COOKIE='nama_cookie=nilai_cookie'
+    python3 project.py import-clippo \
+      https://app.clippo.id/campaigns/<id> projects/campaign
+
+Jika tidak memiliki akses Cookie, simpan HTML atau teks halaman lalu pilih
+jalur parser yang sama:
+
+    python3 project.py import-clippo \
+      https://app.clippo.id/campaigns/<id> projects/campaign \
+      --from-html campaign.html
+    python3 project.py import-clippo \
+      https://app.clippo.id/campaigns/<id> projects/campaign \
+      --from-text campaign.txt
+
+UI menyediakan kolom **URL campaign Clippo**, textarea **HTML/teks halaman**
+(fallback login-gated), dan tombol **Impor dari Clippo**. Impor menulis
+`project.yaml`, `brief.txt`, dan `ringkasan-clippo.md`, lalu menjalankan
+validasi v2 otomatis. Tombol ini tidak menjalankan fetch dan tidak
+join/post/submit campaign. Tebakan peran bahan yang ambigu ditempatkan di
+`perlu_cek_manual` dan ditampilkan sebagai peringatan keras.
+
 Validasi menampilkan peringatan keras untuk nama/platform/durasi kosong,
 bahan wajib tanpa lokasi, produk wajib tanpa posisi/timing, caption bakar saat
 AI editing dilarang, keranjang kuning tanpa batas hari, hashtag yang tidak
