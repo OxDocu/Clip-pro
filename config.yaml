@@ -84,3 +84,10 @@ reframe:
   engine: single
   tracking: single
   sample_fps: 10
+export_pieces:
+  # faster is a reasonable edit/export tradeoff: faster than veryfast,
+  # with slightly more file size/lower compression efficiency, quality stays high.
+  preset: faster
+  crf: 18
+  timeout_min: 600
+  timeout_multiplier: 4

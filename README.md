@@ -78,8 +78,23 @@ Potongan disimpan di `output/potongan/` dan dikelompokkan per peran
 (`hook`, `isi`, `cta`, `b-roll`, `testimoni`, atau `umum/lainnya`). Ekspor
 ini re-encode H.264/AAC dengan FFmpeg, menjaga dimensi/framing sumber dan
 audio, tanpa scale, crop, reframe, hook overlay, atau subtitle bakar. Folder
-potongan dibersihkan sebelum ekspor ulang; hasil render/output lain tidak
-dihapus. Catatan manusia ada di `output/potongan/potongan.md`, dengan
+potongan lama yang tidak dipilih dibersihkan, sedangkan file MP4 yang sudah
+utuh dipertahankan dan dilewati saat ekspor ulang. File hasil gagal berukuran
+0 byte otomatis dibersihkan. Untuk mempercepat percobaan pada segmen tertentu:
+
+    python3 project.py export-pieces projects/campaign --only S07,S08
+
+Ekspor menggunakan input seeking (`-ss` sebelum `-i`) agar FFmpeg tidak
+mendecode seluruh bagian awal media, lalu `-t` mengunci durasi hasil setelah
+re-encode. Ini menjaga batas potong tetap akurat dan mempertahankan
+framing/dimensi serta rotasi metadata sumber. FFmpeg memakai preset
+`faster` dan CRF 18 secara default. Preset dapat diatur di blok
+`export_pieces.preset` pada `config.yaml`; `superfast` lebih cepat dengan
+kompresi kurang efisien dan potensi detail lebih rendah, sedangkan `medium`
+lebih lambat tetapi ukuran lebih kecil. Timeout dihitung dari durasi segmen
+(default minimum 600 detik, ditambah 4x durasi) sehingga segmen panjang tidak
+dipotong secara sepihak. Batas ini dapat diatur lewat `timeout_min` dan
+`timeout_multiplier`. Catatan manusia ada di `output/potongan/potongan.md`, dengan
 manifest JSON di `output/potongan/manifest-potongan.json`.
 
 ### Progress unduhan sumber

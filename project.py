@@ -182,7 +182,11 @@ def cmd_guide(args) -> int:
 def cmd_export_pieces(args) -> int:
     import piece_exporter
     try:
-        hasil = piece_exporter.ekspor_potongan(Path(args.folder))
+        only_ids = None
+        if getattr(args, "only", None):
+            only_ids = [x.strip() for x in args.only.split(",") if x.strip()]
+        hasil = piece_exporter.ekspor_potongan(
+            Path(args.folder), only_ids=only_ids)
     except (FileNotFoundError, ValueError) as e:
         print(str(e), file=sys.stderr)
         return 1
@@ -254,6 +258,9 @@ def main() -> int:
         "export-pieces",
         help="Ekspor potongan terpisah tanpa crop/reframe/subtitle")
     p.add_argument("folder")
+    p.add_argument(
+        "--only",
+        help="Ekspor hanya id segmen terpilih, dipisahkan koma (mis. S07,S08)")
     p.set_defaults(fn=cmd_export_pieces)
 
     args = ap.parse_args()

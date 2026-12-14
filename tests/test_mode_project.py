@@ -398,6 +398,73 @@ class TestPieceExporter(ProjectFixture):
             json.dumps({"terpilih": segmen}, indent=2, ensure_ascii=False),
             encoding="utf-8")
 
+    def test_perintah_ffmpeg_input_seeking_dan_timeout_durasi(self):
+        sumber = self.dir / "bahan" / "sumber.mp4"
+        sumber.parent.mkdir(parents=True, exist_ok=True)
+        sumber.write_bytes(b"sumber")
+        tujuan = self.dir / "output" / "S01.mp4"
+        pengaturan = {
+            "preset": "faster",
+            "crf": 18,
+            "timeout_min": 600,
+            "timeout_multiplier": 4.0,
+        }
+        with mock.patch.object(
+                piece_exporter.subprocess, "run",
+                return_value=mock.Mock(
+                    returncode=0, stdout="", stderr="")) as run:
+            ok, _ = piece_exporter._potong(
+                "ffmpeg", sumber, 986.8, 1016.8, tujuan, pengaturan)
+        self.assertTrue(ok)
+        cmd = run.call_args.args[0]
+        ss_index = cmd.index("-ss")
+        i_index = cmd.index("-i")
+        t_index = cmd.index("-t")
+        self.assertLess(ss_index, i_index)
+        self.assertLess(i_index, t_index)
+        self.assertEqual(cmd[ss_index + 1], "986.800")
+        self.assertEqual(cmd[t_index + 1], "30.000")
+        self.assertIn("faster", cmd)
+        timeout = run.call_args.kwargs["timeout"]
+        self.assertGreaterEqual(timeout, 600)
+        self.assertEqual(timeout,
+                         piece_exporter._timeout_export(30.0, pengaturan))
+
+    def test_timeout_menyesuaikan_durasi(self):
+        pendek = piece_exporter._timeout_export(30.0)
+        panjang = piece_exporter._timeout_export(600.0)
+        self.assertGreater(panjang, pendek)
+        self.assertGreaterEqual(pendek, 600)
+
+    def test_format_progress_termasuk_potongan_nama_elapsed_heartbeat(self):
+        teks = piece_exporter._format_progress(
+            2, 8, "S07", 65.25, heartbeat=True)
+        self.assertIn("potongan 2/8", teks)
+        self.assertIn("S07", teks)
+        self.assertIn("elapsed", teks)
+        self.assertIn("heartbeat", teks)
+
+    def test_skip_potongan_utuh_dan_only_ids(self):
+        video = self._buat_video("ada.mp4", 160, 90)
+        self._aproval([
+            {"id": "S01", "file": video.name, "mulai": 0.0,
+             "selesai": 1.0, "durasi": 1.0},
+            {"id": "S02", "file": video.name, "mulai": 1.0,
+             "selesai": 2.0, "durasi": 1.0},
+        ])
+        hasil = piece_exporter.ekspor_potongan(
+            self.dir, only_ids=["S01"])
+        self.assertEqual(hasil["berhasil"], 1)
+        out = self.dir / hasil["entries"][0]["file"]
+        self.assertTrue(out.is_file())
+        with mock.patch.object(
+                piece_exporter, "_potong",
+                side_effect=AssertionError("potongan utuh tidak boleh diekspor")):
+            ulang = piece_exporter.ekspor_potongan(
+                self.dir, only_ids=["S01"])
+        self.assertEqual(ulang["berhasil"], 1)
+        self.assertIn("Dilewati", ulang["entries"][0]["encoding"])
+
     def test_belum_approve_pesan_jelas(self):
         with self.assertRaisesRegex(
                 ValueError, "Belum ada segmen disetujui.*approve"):
