@@ -297,6 +297,7 @@ def nilai_kandidat(kata: list[dict], mulai: float, selesai: float,
                         or (aturan.get("produk") or {}).get("wajib_disebut"))
     maks_produk = aturan.get("produk_masuk_maks_detik")
     hook_detik = float(aturan.get("hook_maks_detik") or 5)
+    posisi_produk_akhir = aturan.get("produk_posisi") == "akhir"
 
     skor = 0.0
     alasan: list[str] = []
@@ -305,7 +306,8 @@ def nilai_kandidat(kata: list[dict], mulai: float, selesai: float,
     produk_ke: float | None = None
     if pertama is not None:
         produk_ke = pertama - mulai
-        if maks_produk is not None and produk_ke > float(maks_produk):
+        if (not posisi_produk_akhir and maks_produk is not None
+                and produk_ke > float(maks_produk)):
             if produk_wajib:
                 alasan.append(
                     f"DITOLAK: produk baru disebut detik ke-{produk_ke:.0f} "
@@ -318,9 +320,11 @@ def nilai_kandidat(kata: list[dict], mulai: float, selesai: float,
         else:
             skor += 10
             alasan.append(f"Produk disebut di detik ke-{produk_ke:.0f} (+10)")
-    elif produk_wajib:
+    elif produk_wajib and not posisi_produk_akhir:
         return {"ditolak": True,
                 "alasan": ["DITOLAK: produk tidak dibahas sama sekali"]}
+    elif posisi_produk_akhir:
+        alasan.append("Produk direncanakan di bagian akhir: segment isi boleh tanpa penyebutan produk")
 
     # Hook: kata tanya / seruan / angle di detik-detik pertama
     awal = {_norm(w["word"]) for w in dalam
@@ -336,6 +340,34 @@ def nilai_kandidat(kata: list[dict], mulai: float, selesai: float,
         tambah = min(2, len(hook_angle))
         skor += tambah
         alasan.append(f"Hook: kata angle di awal: {sorted(hook_angle)} (+{tambah})")
+
+    # Kecocokan hook wajib persis.
+    hook_wajib = str(aturan.get("hook_wajib") or "").strip()
+    teks_norm = re.sub(r"[^a-z0-9]+", " ", teks.lower()).strip()
+    if hook_wajib:
+        hook_norm = re.sub(r"[^a-z0-9]+", " ", hook_wajib.lower()).strip()
+        if hook_norm and hook_norm in teks_norm:
+            skor += 8
+            alasan.append("Hook wajib cocok persis dalam teks segmen (+8)")
+        elif hook_norm:
+            kata_hook = kata_dari_frasa([hook_wajib])
+            kata_teks = {_norm(w["word"]) for w in dalam}
+            cocok_hook = kata_hook & kata_teks
+            if len(cocok_hook) >= 3:
+                tambah = min(4, len(cocok_hook))
+                skor += tambah
+                alasan.append(
+                    f"Hook wajib mirip: {sorted(cocok_hook)[:6]} (+{tambah})")
+
+    # Kecocokan dengan daftar momen/footage wajib.
+    momen = kata_dari_frasa(aturan.get("momen_wajib", []))
+    if momen:
+        semua_momen = {_norm(w["word"]) for w in dalam} & momen
+        if semua_momen:
+            tambah = min(5, len(semua_momen))
+            skor += tambah
+            alasan.append(
+                f"Momen wajib cocok: {sorted(semua_momen)[:6]} (+{tambah})")
 
     # Kecocokan angle di seluruh segmen
     semua = {_norm(w["word"]) for w in dalam}
@@ -358,8 +390,15 @@ def nilai_kandidat(kata: list[dict], mulai: float, selesai: float,
     jual = semua & KATA_JUAL
     if jual:
         tambah = min(3, len(jual))
-        skor += tambah
-        alasan.append(f"Hard selling: {sorted(jual)} (+{tambah})")
+        if aturan.get("hard_selling_dilarang"):
+            penalti = 5 * len(jual)
+            skor -= penalti
+            alasan.append(
+                f"Hard selling terdeteksi: {sorted(jual)} — dilarang brief "
+                f"(-{penalti})")
+        else:
+            skor += tambah
+            alasan.append(f"Hard selling: {sorted(jual)} (+{tambah})")
 
     # Penalti angka terucap
     if "sebut_angka" in larangan:

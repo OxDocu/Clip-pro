@@ -12,6 +12,8 @@ HOOK WAJIB
 "Niken Salindry, sinden cilik yang sudah manggung sejak kelas 2 SD."
 Pembahasan produk harus ada di bagian akhir video dengan durasi minimal 6-10 detik.
 Tampilkan produk yang sesuai pembahasan: Ozzaskin Level Up Whitening Sunscreen SPF 40 PA+++ dan/atau Ozzaskin Glow Set Whitening Spray 5 in 1. Jangan hard sell atau menambahkan klaim produk di luar materi.
+JANGAN mengubah konteks podcast, membuat narasi provokatif/clickbait, membahas brand kompetitor, memakai footage influencer lain, memakai wajah anak orang lain.
+Momen wajib: latar belakang keluarga seni dan mulai tampil sejak kecil; pengalaman kerja, sekolah, atau rencana kuliah.
 DILARANG menggunakan AI/Opus Clip editing software.
 """
 
@@ -31,6 +33,14 @@ DILARANG menggunakan AI/Opus Clip editing software.
             rules["hook_wajib"],
             "Niken Salindry, sinden cilik yang sudah manggung sejak kelas 2 SD.")
         self.assertEqual(rules["peringatan"][0]["kode"], "larangan_ai")
+        self.assertTrue(rules["hard_selling_dilarang"])
+        self.assertIn("ubah_konteks", [x["kode"] for x in rules["larangan"]])
+        self.assertIn("bahas_kompetitor", [x["kode"] for x in rules["larangan"]])
+        self.assertIn("hook_menyerang_vulgar_sensitif",
+                      [x["kode"] for x in rules["larangan"]])
+        self.assertIn("clickbait_berlebihan",
+                      [x["kode"] for x in rules["larangan"]])
+        self.assertTrue(rules["momen_wajib"])
         product_keywords = segment_selector.kata_kunci_produk(rules)
         self.assertIn(
             "ozzaskin level up whitening sunscreen spf 40 pa+++".split(),

@@ -84,6 +84,62 @@ class ProjectFixture(unittest.TestCase):
 
 
 class TestSelector(ProjectFixture):
+    def test_produk_akhir_tidak_menolak_isi_tanpa_produk(self):
+        aturan = json.loads(json.dumps(self.aturan))
+        aturan["produk_posisi"] = "akhir"
+        aturan["produk_durasi_detik"] = {"min": 6, "maks": 10}
+        segs = buat_segs([
+            (0.0, 30.0, "cerita masa kecil mulai ikut ayah mendalang "
+                        "dan pengalaman sekolah"),
+        ])
+        kata = sel.ratakan_kata(segs)
+        nilai = sel.nilai_kandidat(
+            kata, 0.0, 30.0, aturan, sel.kata_kunci_produk(aturan),
+            sel.kata_angle(aturan))
+        self.assertFalse(nilai["ditolak"])
+
+    def test_produk_awal_tetap_menolak_isi_tanpa_produk(self):
+        segs = buat_segs([
+            (0.0, 30.0, "cerita masa kecil mulai ikut ayah mendalang"),
+        ])
+        kata = sel.ratakan_kata(segs)
+        nilai = sel.nilai_kandidat(
+            kata, 0.0, 30.0, self.aturan,
+            sel.kata_kunci_produk(self.aturan),
+            sel.kata_angle(self.aturan))
+        self.assertTrue(nilai["ditolak"])
+
+    def test_hard_selling_dipinalti_saat_dilarang(self):
+        aturan = json.loads(json.dumps(self.aturan))
+        aturan["hard_selling_dilarang"] = True
+        aturan["produk_posisi"] = "akhir"
+        segs = buat_segs([
+            (0.0, 30.0, "beli sekarang klik keranjang dan coba produknya"),
+        ])
+        kata = sel.ratakan_kata(segs)
+        nilai = sel.nilai_kandidat(
+            kata, 0.0, 30.0, aturan,
+            sel.kata_kunci_produk(aturan),
+            sel.kata_angle(aturan))
+        self.assertTrue(any("dilarang brief" in a for a in nilai["alasan"]))
+
+    def test_hook_dan_momen_wajib_menambah_skor(self):
+        aturan = json.loads(json.dumps(self.aturan))
+        aturan["produk_posisi"] = "akhir"
+        aturan["hook_wajib"] = "niken sinden cilik sejak kelas dua sd"
+        aturan["momen_wajib"] = ["cerita masa kecil ikut ayah mendalang"]
+        segs = buat_segs([
+            (0.0, 30.0, "niken sinden cilik sejak kelas dua sd "
+                        "cerita masa kecil ikut ayah mendalang"),
+        ])
+        kata = sel.ratakan_kata(segs)
+        nilai = sel.nilai_kandidat(
+            kata, 0.0, 30.0, aturan,
+            sel.kata_kunci_produk(aturan),
+            sel.kata_angle(aturan))
+        self.assertTrue(any("Hook wajib" in a for a in nilai["alasan"]))
+        self.assertTrue(any("Momen wajib" in a for a in nilai["alasan"]))
+
     def test_produk_terlambat_ditolak(self):
         kata = sel.ratakan_kata(SEGS_B)
         frasa = sel.kata_kunci_produk(self.aturan)

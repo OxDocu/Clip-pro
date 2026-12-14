@@ -18,6 +18,7 @@ keputusan Bos Alto: apps ini operator-driven.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import segment_selector as sel
@@ -73,15 +74,20 @@ def cek_klip(folder: Path, entry: dict, aturan: dict,
         produk_wajib = bool(aturan.get("produk_wajib_dibahas")
                             or (aturan.get("produk") or {}).get("wajib_disebut"))
         maks_produk = aturan.get("produk_masuk_maks_detik")
+        posisi_produk_akhir = aturan.get("produk_posisi") == "akhir"
         pertama = sel._cari_frasa(kata, frasa_produk)
         if pertama is None:
-            if produk_wajib:
+            if produk_wajib and not posisi_produk_akhir:
                 tambah("produk", "GAGAL", "Produk tidak dibahas di klip ini")
+            elif posisi_produk_akhir:
+                tambah("produk", "PERINGATAN",
+                       "Produk direncanakan di bagian akhir; cek footage/VO pembahasan produk 6–10 detik")
             else:
                 tambah("produk", "PERINGATAN", "Produk tidak disebut (tidak wajib)")
         else:
             ke = pertama - float(entry["mulai"])
-            if maks_produk is not None and ke > float(maks_produk):
+            if (not posisi_produk_akhir and maks_produk is not None
+                    and ke > float(maks_produk)):
                 tambah("produk", "GAGAL",
                        f"Produk baru disebut detik ke-{ke:.0f} (batas {maks_produk})")
             else:
@@ -98,11 +104,32 @@ def cek_klip(folder: Path, entry: dict, aturan: dict,
             else:
                 tambah("sebut_angka", "LOLOS", "Tidak ada angka terucap")
 
+        if aturan.get("hard_selling_dilarang"):
+            teks = " ".join(w["word"] for w in kata).lower()
+            jual = sorted({k for k in sel.KATA_JUAL
+                           if re.search(rf"\b{re.escape(k)}\b", teks)})
+            if jual:
+                tambah("hard_selling", "PERINGATAN",
+                       f"Isyarat hard selling terdeteksi: {jual}; brief melarang")
+            else:
+                tambah("hard_selling", "LOLOS",
+                       "Tidak ada isyarat hard selling yang terdeteksi")
+
         # (d) hook
         hook_detik = float(aturan.get("hook_maks_detik") or 5)
         awal = {sel._norm(w["word"]) for w in kata
                 if w["start"] - float(entry["mulai"]) <= hook_detik}
-        if (awal & sel.KATA_TANYA) or (awal & sel.KATA_SERU) or (awal & angle):
+        teks = " ".join(w["word"] for w in kata)
+        teks_norm = re.sub(r"[^a-z0-9]+", " ", teks.lower()).strip()
+        hook_wajib = str(aturan.get("hook_wajib") or "").strip()
+        if hook_wajib:
+            hook_norm = re.sub(r"[^a-z0-9]+", " ", hook_wajib.lower()).strip()
+            if hook_norm and hook_norm in teks_norm:
+                tambah("hook_wajib", "LOLOS", "Hook wajib tercantum persis")
+            else:
+                tambah("hook_wajib", "PERINGATAN",
+                       f"Hook wajib belum terdeteksi persis: “{hook_wajib}”")
+        elif (awal & sel.KATA_TANYA) or (awal & sel.KATA_SERU) or (awal & angle):
             tambah("hook", "LOLOS",
                    f"Ada indikator hook di {hook_detik:.0f} detik pertama")
         else:
