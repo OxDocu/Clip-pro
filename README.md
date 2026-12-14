@@ -50,6 +50,74 @@ Aplikasi CLI Linux untuk ubah video 16:9 jadi klip pendek 9:16 (TikTok/Shorts/Re
 
     python3 clipforge.py --batch input/ --engine multi
 
+### Mode Project Clippo
+
+For campaign projects with multiple source videos and a brief, use the
+project workflow. Transcribe materials first, review and correct the cached
+transcripts in the UI, then select and approve segments:
+
+    python3 project.py init projects/campaign --nama "Campaign"
+    python3 project.py fetch projects/campaign
+    python3 project.py analyze projects/campaign
+    python3 project.py transcribe projects/campaign
+    python3 project_app.py
+
+In the UI, load the project, edit transcript segments under **2a. Transkrip
+dan validasi bahan**, then run **3. Pilih segmen**. Existing transcript
+caches are kept and reused; transcript edits are saved to the same cache.
+After editing, run `select` again because existing candidates are stale.
+
+### Ekspor potongan project tanpa reframe
+
+Setelah segmen dipilih dan disetujui, ekspor potongan terpisah:
+
+    python3 project.py export-pieces projects/campaign
+
+UI menyediakan tombol **Ekspor Potongan** di samping **Render Klip**.
+Potongan disimpan di `output/potongan/` dan dikelompokkan per peran
+(`hook`, `isi`, `cta`, `b-roll`, `testimoni`, atau `umum/lainnya`). Ekspor
+ini re-encode H.264/AAC dengan FFmpeg, menjaga dimensi/framing sumber dan
+audio, tanpa scale, crop, reframe, hook overlay, atau subtitle bakar. Folder
+potongan lama yang tidak dipilih dibersihkan, sedangkan file MP4 yang sudah
+utuh dipertahankan dan dilewati saat ekspor ulang. File hasil gagal berukuran
+0 byte otomatis dibersihkan. Untuk mempercepat percobaan pada segmen tertentu:
+
+    python3 project.py export-pieces projects/campaign --only S07,S08
+
+Ekspor menggunakan input seeking (`-ss` sebelum `-i`) agar FFmpeg tidak
+mendecode seluruh bagian awal media, lalu `-t` mengunci durasi hasil setelah
+re-encode. Ini menjaga batas potong tetap akurat dan mempertahankan
+framing/dimensi serta rotasi metadata sumber. FFmpeg memakai preset
+`faster` dan CRF 18 secara default. Preset dapat diatur di blok
+`export_pieces.preset` pada `config.yaml`; `superfast` lebih cepat dengan
+kompresi kurang efisien dan potensi detail lebih rendah, sedangkan `medium`
+lebih lambat tetapi ukuran lebih kecil. Timeout dihitung dari durasi segmen
+(default minimum 600 detik, ditambah 4x durasi) sehingga segmen panjang tidak
+dipotong secara sepihak. Batas ini dapat diatur lewat `timeout_min` dan
+`timeout_multiplier`. Catatan manusia ada di `output/potongan/potongan.md`, dengan
+manifest JSON di `output/potongan/manifest-potongan.json`.
+
+### Progress unduhan sumber
+
+Saat `fetch` mengunduh HTTP, Nextcloud, atau folder Nextcloud, terminal/UI
+menampilkan progress berkala yang di-flush langsung: ukuran terunduh/total,
+persen, kecepatan, dan ETA bila total diketahui. Unduhan HTTP/Nextcloud yang
+belum selesai disimpan sebagai file `.part` dan tidak dihitung sebagai file
+hasil. Unduhan berikutnya mencoba melanjutkan dengan HTTP Range; jika server
+tidak mendukung Range, unduhan dimulai dari awal. File `.part` tidak dihapus
+otomatis saat gagal atau tertahan.
+
+Contoh:
+
+    Progress https://cloud.example/index.php/s/share/download:
+    512.0 MB / 1598.4 MB (32.0%, 18.50 MB/s, ETA 59s)
+
+Unduhan yang tidak menghasilkan byte baru selama 120 detik dianggap stall,
+diakhiri dengan pesan sumber dan jumlah MB yang sudah turun. yt-dlp memakai
+progress bawaan secara live (tanpa `capture_output`), sedangkan gdown tetap
+menjalankan mode progress bawaan. Progress HTTP akan berprinsip berulang
+setiap 5 detik atau 10 MB.
+
 ### CLI Flags
 
 | Flag | Deskripsi |

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -25,6 +26,7 @@ import brief_analyzer
 import compliance
 import gemini_client
 import guide
+import piece_exporter
 import segment_selector as sel
 import submission
 
@@ -82,6 +84,131 @@ class ProjectFixture(unittest.TestCase):
 
 
 class TestSelector(ProjectFixture):
+    def test_mode_produk_akhir_isi_tanpa_produk_tidak_dikalahkan_produk(self):
+        aturan = json.loads(json.dumps(self.aturan))
+        aturan["produk_posisi"] = "akhir"
+        frasa = sel.kata_kunci_produk(aturan)
+        angle = sel.kata_angle(aturan)
+        kata = sel.ratakan_kata(buat_segs([
+            (0.0, 30.0, "cerita masa kecil ikut ayah mendalang "
+                        "tentang kehidupan sekolah"),
+        ]))
+        isi = sel.nilai_kandidat(kata, 0.0, 30.0, aturan, frasa, angle)
+
+        kata_ngaco = sel.ratakan_kata(buat_segs([
+            (0.0, 30.0, "protabumin careos pembahasan ngaco selesai"),
+        ]))
+        ngaco = sel.nilai_kandidat(
+            kata_ngaco, 0.0, 30.0, aturan, frasa, angle)
+        self.assertGreater(isi["skor"], ngaco["skor"])
+        self.assertFalse(any("+10" in a for a in ngaco["alasan"]))
+
+    def test_dedupe_overlap_lebih_dari_lima_puluh_persen(self):
+        kandidat = [
+            {"file": "a.mp4", "mulai": 0.0, "selesai": 40.0, "skor": 8.0},
+            {"file": "a.mp4", "mulai": 10.0, "selesai": 35.0, "skor": 5.0},
+            {"file": "a.mp4", "mulai": 40.0, "selesai": 50.0, "skor": 4.0},
+        ]
+        hasil = sel.buang_tumpang_tindih(kandidat)
+        self.assertEqual(len(hasil), 2)
+        self.assertEqual(hasil[0]["skor"], 8.0)
+
+    def test_momen_stopword_tidak_memberi_skor_dan_tampil_frasa(self):
+        aturan = json.loads(json.dumps(self.aturan))
+        aturan["momen_wajib"] = ["laki punya tidak"]
+        segs = buat_segs([
+            (0.0, 30.0, "laki punya tidak"),
+        ])
+        kata = sel.ratakan_kata(segs)
+        nilai = sel.nilai_kandidat(
+            kata, 0.0, 30.0, aturan,
+            sel.kata_kunci_produk(aturan), sel.kata_angle(aturan))
+        self.assertFalse(any("Momen wajib cocok" in a for a in nilai["alasan"]))
+
+    def test_momen_frasal_tampil_utuh(self):
+        aturan = json.loads(json.dumps(self.aturan))
+        aturan["produk_posisi"] = "akhir"
+        aturan["momen_wajib"] = ["cerita masa kecil ikut ayah mendalang"]
+        segs = buat_segs([
+            (0.0, 30.0, "cerita masa kecil ikut ayah mendalang"),
+        ])
+        nilai = sel.nilai_kandidat(
+            sel.ratakan_kata(segs), 0.0, 30.0, aturan,
+            sel.kata_kunci_produk(aturan), sel.kata_angle(aturan))
+        alasan = " ".join(nilai["alasan"])
+        self.assertIn("cerita masa kecil ikut ayah mendalang", alasan)
+        self.assertNotIn("Momen wajib cocok: ['kecil'", alasan)
+
+    def test_formatter_progress_bahan_memuat_i_n_eta_elapsed(self):
+        teks = sel.format_progress_bahan(
+            2, 4, "bahan.mp4", started_at=100.0, now=130.0,
+            selesai_item=False)
+        self.assertIn("2/4", teks)
+        self.assertIn("bahan.mp4", teks)
+        self.assertIn("elapsed 30s", teks)
+        self.assertIn("ETA", teks)
+        cache = sel.format_progress_bahan(
+            3, 4, "cache.mp4", started_at=100.0, now=100.0,
+            selesai_item=True, cache=True)
+        self.assertIn("100%", cache)
+        self.assertIn("cache selesai seketika", cache)
+
+    def test_produk_akhir_tidak_menolak_isi_tanpa_produk(self):
+        aturan = json.loads(json.dumps(self.aturan))
+        aturan["produk_posisi"] = "akhir"
+        aturan["produk_durasi_detik"] = {"min": 6, "maks": 10}
+        segs = buat_segs([
+            (0.0, 30.0, "cerita masa kecil mulai ikut ayah mendalang "
+                        "dan pengalaman sekolah"),
+        ])
+        kata = sel.ratakan_kata(segs)
+        nilai = sel.nilai_kandidat(
+            kata, 0.0, 30.0, aturan, sel.kata_kunci_produk(aturan),
+            sel.kata_angle(aturan))
+        self.assertFalse(nilai["ditolak"])
+
+    def test_produk_awal_tetap_menolak_isi_tanpa_produk(self):
+        segs = buat_segs([
+            (0.0, 30.0, "cerita masa kecil mulai ikut ayah mendalang"),
+        ])
+        kata = sel.ratakan_kata(segs)
+        nilai = sel.nilai_kandidat(
+            kata, 0.0, 30.0, self.aturan,
+            sel.kata_kunci_produk(self.aturan),
+            sel.kata_angle(self.aturan))
+        self.assertTrue(nilai["ditolak"])
+
+    def test_hard_selling_dipinalti_saat_dilarang(self):
+        aturan = json.loads(json.dumps(self.aturan))
+        aturan["hard_selling_dilarang"] = True
+        aturan["produk_posisi"] = "akhir"
+        segs = buat_segs([
+            (0.0, 30.0, "beli sekarang klik keranjang dan coba produknya"),
+        ])
+        kata = sel.ratakan_kata(segs)
+        nilai = sel.nilai_kandidat(
+            kata, 0.0, 30.0, aturan,
+            sel.kata_kunci_produk(aturan),
+            sel.kata_angle(aturan))
+        self.assertTrue(any("dilarang brief" in a for a in nilai["alasan"]))
+
+    def test_hook_dan_momen_wajib_menambah_skor(self):
+        aturan = json.loads(json.dumps(self.aturan))
+        aturan["produk_posisi"] = "akhir"
+        aturan["hook_wajib"] = "niken sinden cilik sejak kelas dua sd"
+        aturan["momen_wajib"] = ["cerita masa kecil ikut ayah mendalang"]
+        segs = buat_segs([
+            (0.0, 30.0, "niken sinden cilik sejak kelas dua sd "
+                        "cerita masa kecil ikut ayah mendalang"),
+        ])
+        kata = sel.ratakan_kata(segs)
+        nilai = sel.nilai_kandidat(
+            kata, 0.0, 30.0, aturan,
+            sel.kata_kunci_produk(aturan),
+            sel.kata_angle(aturan))
+        self.assertTrue(any("Hook wajib" in a for a in nilai["alasan"]))
+        self.assertTrue(any("Momen wajib" in a for a in nilai["alasan"]))
+
     def test_produk_terlambat_ditolak(self):
         kata = sel.ratakan_kata(SEGS_B)
         frasa = sel.kata_kunci_produk(self.aturan)
@@ -116,6 +243,91 @@ class TestSelector(ProjectFixture):
             self.assertLessEqual(k["durasi"], 180)
             self.assertLessEqual(k["produk_ke"], 30)
         self.assertTrue((self.dir / "kandidat-segmen.md").exists())
+
+    def test_select_menghapus_penanda_transkrip_basi(self):
+        marker = self.dir / ".kandidat-transkrip-basi"
+        marker.write_text("Cache transkrip diedit.\n", encoding="utf-8")
+        kandidat = sel.pilih_kandidat(self.dir)
+        self.assertTrue(kandidat)
+        self.assertFalse(marker.exists())
+
+    def test_select_memakai_cache_edit_tanpa_transkrip_ulang(self):
+        edited = json.loads(json.dumps(SEGS_A))
+        edited[1]["text"] = "nah protabumin careos ini kapsul ikan gabus"
+        (self.dir / "transkrip" / "bahan-a.json").write_text(
+            json.dumps(edited), encoding="utf-8")
+        with mock.patch.object(
+                sel, "buat_model_whisper",
+                side_effect=AssertionError("cache harus dipakai")):
+            kandidat = sel.pilih_kandidat(self.dir)
+        self.assertTrue(kandidat)
+        self.assertTrue(any("protabumin careos" in k["cuplikan"]
+                            for k in kandidat))
+
+    def test_perintah_transkrip_mempertahankan_cache_yang_sudah_ada(self):
+        sebelum = {
+            path.name: path.read_bytes()
+            for path in (self.dir / "transkrip").glob("*.json")
+        }
+        with mock.patch.object(
+                sel, "buat_model_whisper",
+                side_effect=AssertionError("cache tidak boleh ditimpa")):
+            baru, dilewati = sel.transkrip_semua(self.dir)
+        self.assertEqual((baru, dilewati), (0, 2))
+        self.assertEqual(
+            {path.name: path.read_bytes()
+             for path in (self.dir / "transkrip").glob("*.json")},
+            sebelum)
+        self.assertFalse((self.dir / "kandidat-segmen.json").exists())
+
+    def test_cache_json_dengan_bom_bisa_dibaca(self):
+        cache = self.dir / "transkrip" / "bahan-a.json"
+        cache.write_text("\ufeff" + json.dumps(SEGS_A), encoding="utf-8")
+        segs = sel.muat_transkrip(self.dir, self.dir / "bahan" / "bahan-a.mp4")
+        self.assertEqual(segs[0]["text"], SEGS_A[0]["text"])
+
+    def test_ganti_global_memperbarui_teks_segmen_dan_kata(self):
+        segs = buat_segs([
+            (0.0, 20.0, "protobomin notrimom"),
+            (20.0, 40.0, "PROTOBOMIN notrimom"),
+        ])
+        diganti, jumlah = sel.ganti_teks_transkrip(
+            segs, "protobomin", "protabumin")
+        diganti, jumlah_kedua = sel.ganti_teks_transkrip(
+            diganti, "notrimom", "nutrimom")
+        self.assertEqual(jumlah, 2)
+        self.assertEqual(jumlah_kedua, 2)
+        self.assertEqual(diganti[0]["text"], "protabumin nutrimom")
+        self.assertEqual(
+            [word["word"] for word in diganti[1]["words"]],
+            ["protabumin", "nutrimom"])
+        self.assertEqual(
+            [(word["start"], word["end"]) for word in diganti[0]["words"]],
+            [(word["start"], word["end"]) for word in segs[0]["words"]])
+
+    def test_salah_dengar_nama_produk_dibenarkan_menghasilkan_kandidat(self):
+        aturan = json.loads(json.dumps(self.aturan))
+        aturan["produk"]["nama"] = "Protabumin Nutrimom"
+        aturan["produk"]["wajib_disebut"] = True
+        aturan["produk_wajib_dibahas"] = True
+        aturan["hashtags"] = []
+        (self.dir / "aturan.json").write_text(
+            json.dumps(aturan), encoding="utf-8")
+        segs = buat_segs([
+            (0.0, 30.0, "protobomin notrimom kapsul ikan gabus untuk "
+                        "pemulihan ibu setelah melahirkan dengan nyaman"),
+        ])
+        cache = self.dir / "transkrip" / "bahan-a.json"
+        cache.write_text(json.dumps(segs), encoding="utf-8")
+        kandidat_awal = sel.pilih_kandidat(self.dir)
+        self.assertFalse(any(k["file"] == "bahan-a.mp4"
+                             for k in kandidat_awal))
+
+        koreksi, _ = sel.ganti_teks_transkrip(segs, "protobomin", "protabumin")
+        koreksi, _ = sel.ganti_teks_transkrip(koreksi, "notrimom", "nutrimom")
+        cache.write_text(json.dumps(koreksi), encoding="utf-8")
+        kandidat = sel.pilih_kandidat(self.dir)
+        self.assertTrue(any(k["file"] == "bahan-a.mp4" for k in kandidat))
 
     def test_setujui(self):
         kandidat = sel.pilih_kandidat(self.dir)
@@ -162,6 +374,195 @@ class TestCompliance(ProjectFixture):
         self.assertTrue(laporan["catatan_operator"])
         self.assertEqual(laporan["catatan_operator"][0]["kode"], "larangan_ai")
         self.assertTrue((self.dir / "laporan-kepatuhan.md").exists())
+
+
+class TestPieceExporter(ProjectFixture):
+    def _buat_video(self, nama, width, height):
+        ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            self.skipTest("ffmpeg tidak tersedia")
+        video = self.dir / "bahan" / nama
+        subprocess.run([
+            ffmpeg, "-y", "-v", "error",
+            "-f", "lavfi", "-i",
+            f"color=c=red:s={width}x{height}:d=2:r=30",
+            "-f", "lavfi", "-i",
+            "sine=frequency=440:duration=2",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-shortest", str(video),
+        ], capture_output=True, timeout=60, check=True)
+        return video
+
+    def _aproval(self, segmen):
+        (self.dir / "segmen-terpilih.json").write_text(
+            json.dumps({"terpilih": segmen}, indent=2, ensure_ascii=False),
+            encoding="utf-8")
+
+    def test_perintah_ffmpeg_input_seeking_dan_timeout_durasi(self):
+        sumber = self.dir / "bahan" / "sumber.mp4"
+        sumber.parent.mkdir(parents=True, exist_ok=True)
+        sumber.write_bytes(b"sumber")
+        tujuan = self.dir / "output" / "S01.mp4"
+        pengaturan = {
+            "preset": "faster",
+            "crf": 18,
+            "timeout_min": 600,
+            "timeout_multiplier": 4.0,
+        }
+        with mock.patch.object(
+                piece_exporter.subprocess, "run",
+                return_value=mock.Mock(
+                    returncode=0, stdout="", stderr="")) as run:
+            ok, _ = piece_exporter._potong(
+                "ffmpeg", sumber, 986.8, 1016.8, tujuan, pengaturan)
+        self.assertTrue(ok)
+        cmd = run.call_args.args[0]
+        ss_index = cmd.index("-ss")
+        i_index = cmd.index("-i")
+        t_index = cmd.index("-t")
+        self.assertLess(ss_index, i_index)
+        self.assertLess(i_index, t_index)
+        self.assertEqual(cmd[ss_index + 1], "986.800")
+        self.assertEqual(cmd[t_index + 1], "30.000")
+        self.assertIn("faster", cmd)
+        timeout = run.call_args.kwargs["timeout"]
+        self.assertGreaterEqual(timeout, 600)
+        self.assertEqual(timeout,
+                         piece_exporter._timeout_export(30.0, pengaturan))
+
+    def test_timeout_menyesuaikan_durasi(self):
+        pendek = piece_exporter._timeout_export(30.0)
+        panjang = piece_exporter._timeout_export(600.0)
+        self.assertGreater(panjang, pendek)
+        self.assertGreaterEqual(pendek, 600)
+
+    def test_format_progress_termasuk_potongan_nama_elapsed_heartbeat(self):
+        teks = piece_exporter._format_progress(
+            2, 8, "S07", 65.25, heartbeat=True)
+        self.assertIn("potongan 2/8", teks)
+        self.assertIn("S07", teks)
+        self.assertIn("elapsed", teks)
+        self.assertIn("heartbeat", teks)
+
+    def test_skip_potongan_utuh_dan_only_ids(self):
+        video = self._buat_video("ada.mp4", 160, 90)
+        self._aproval([
+            {"id": "S01", "file": video.name, "mulai": 0.0,
+             "selesai": 1.0, "durasi": 1.0},
+            {"id": "S02", "file": video.name, "mulai": 1.0,
+             "selesai": 2.0, "durasi": 1.0},
+        ])
+        hasil = piece_exporter.ekspor_potongan(
+            self.dir, only_ids=["S01"])
+        self.assertEqual(hasil["berhasil"], 1)
+        out = self.dir / hasil["entries"][0]["file"]
+        self.assertTrue(out.is_file())
+        with mock.patch.object(
+                piece_exporter, "_potong",
+                side_effect=AssertionError("potongan utuh tidak boleh diekspor")):
+            ulang = piece_exporter.ekspor_potongan(
+                self.dir, only_ids=["S01"])
+        self.assertEqual(ulang["berhasil"], 1)
+        self.assertIn("Dilewati", ulang["entries"][0]["encoding"])
+
+    def test_belum_approve_pesan_jelas(self):
+        with self.assertRaisesRegex(
+                ValueError, "Belum ada segmen disetujui.*approve"):
+            piece_exporter.ekspor_potongan(self.dir)
+
+    def test_reexport_membersihkan_file_basi(self):
+        potongan = self.dir / "output" / "potongan"
+        potongan.mkdir(parents=True)
+        (potongan / "basi.mp4").write_bytes(b"basi")
+        (self.dir / "segmen-terpilih.json").write_text(
+            '{"terpilih": []}', encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Belum ada segmen disetujui"):
+            piece_exporter.ekspor_potongan(self.dir)
+        # Folder lama tidak dibersihkan ketika belum ada segmen sah:
+        # ini sengaja membatasi pembersihan hanya pada ekspor yang valid.
+        self.assertTrue((potongan / "basi.mp4").exists())
+
+    def test_reexport_valid_membersihkan_file_basi(self):
+        potongan = self.dir / "output" / "potongan"
+        potongan.mkdir(parents=True)
+        (potongan / "basi.mp4").write_bytes(b"basi")
+        if not shutil.which("ffmpeg"):
+            self.skipTest("ffmpeg tidak tersedia")
+        video = self._buat_video("horizontal.mp4", 160, 90)
+        self._aproval([{
+            "id": "S01", "file": video.name, "mulai": 0.0,
+            "selesai": 1.0, "durasi": 1.0, "skor": 7,
+            "alasan": ["Hook kuat"], "cuplikan": "ucapan contoh",
+        }])
+        hasil = piece_exporter.ekspor_potongan(self.dir)
+        self.assertEqual(hasil["berhasil"], 1)
+        self.assertFalse((potongan / "basi.mp4").exists())
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg tidak tersedia")
+    def test_potongan_horizontal_dan_vertikal_pertahankan_dimensi(self):
+        horizontal = self._buat_video("horizontal.mp4", 160, 90)
+        vertikal = self._buat_video("vertikal.mp4", 90, 160)
+        ffprobe = shutil.which("ffprobe")
+        if not ffprobe:
+            self.skipTest("ffprobe tidak tersedia")
+        self._aproval([
+            {"id": "S01", "file": horizontal.name,
+             "mulai": 0.0, "selesai": 1.0, "durasi": 1.0,
+             "skor": 8, "alasan": ["Isi"], "cuplikan": "horizontal"},
+            {"id": "S02", "file": vertikal.name,
+             "mulai": 0.0, "selesai": 1.0, "durasi": 1.0,
+             "skor": 9, "alasan": ["CTA"], "cuplikan": "vertikal"},
+        ])
+        hasil = piece_exporter.ekspor_potongan(self.dir)
+        self.assertEqual(hasil["berhasil"], 2)
+        manifest = json.loads(
+            (self.dir / "output" / "potongan" / "manifest-potongan.json")
+            .read_text(encoding="utf-8"))
+        self.assertEqual(manifest["jumlah_berhasil"], 2)
+        md = (self.dir / "output" / "potongan" / "potongan.md").read_text(
+            encoding="utf-8")
+        self.assertIn("00:00.000", md)
+        self.assertIn("horizontal", md)
+        self.assertIn("vertikal", md)
+        for entry in manifest["potongan"]:
+            video_output = self.dir / entry["file"]
+            r = subprocess.run([
+                ffprobe, "-v", "error", "-select_streams", "v:0",
+                "-show_entries", "stream=width,height",
+                "-of", "json", str(video_output),
+            ], capture_output=True, text=True, timeout=30, check=True)
+            stream = json.loads(r.stdout)["streams"][0]
+            if entry["sumber"] == "horizontal.mp4":
+                self.assertEqual((stream["width"], stream["height"]), (160, 90))
+            else:
+                self.assertEqual((stream["width"], stream["height"]), (90, 160))
+            data = json.loads(subprocess.run([
+                ffprobe, "-v", "error", "-show_entries",
+                "stream=codec_type:stream_tags=rotate",
+                "-of", "json", str(video_output),
+            ], capture_output=True, text=True, timeout=30, check=True).stdout)
+            codec_types = [
+                stream["codec_type"] for stream in data["streams"]
+            ]
+            self.assertIn("video", codec_types)
+            self.assertIn("audio", codec_types)
+
+    def test_bahan_hilang_dilanjutkan(self):
+        if not shutil.which("ffmpeg"):
+            self.skipTest("ffmpeg tidak tersedia")
+        video = self._buat_video("ada.mp4", 160, 90)
+        self._aproval([
+            {"id": "S01", "file": "hilang.mp4",
+             "mulai": 0.0, "selesai": 1.0, "durasi": 1.0},
+            {"id": "S02", "file": video.name,
+             "mulai": 0.0, "selesai": 1.0, "durasi": 1.0,
+             "cuplikan": "tetap diekspor"},
+        ])
+        hasil = piece_exporter.ekspor_potongan(self.dir)
+        self.assertEqual(hasil["berhasil"], 1)
+        self.assertEqual(hasil["gagal"], 1)
+        self.assertTrue(any("tidak ditemukan" in x
+                            for x in hasil["daftar_gagal"]))
 
 
 class TestSubmission(ProjectFixture):

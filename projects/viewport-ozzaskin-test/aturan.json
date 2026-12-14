@@ -7,6 +7,22 @@
     {
       "kode": "reupload_tanpa_edit",
       "pesan": "Dilarang reupload tanpa editing tambahan"
+    },
+    {
+      "kode": "ubah_konteks",
+      "pesan": "Dilarang mengubah konteks atau makna percakapan"
+    },
+    {
+      "kode": "hook_menyerang_vulgar_sensitif",
+      "pesan": "Dilarang membuat hook menyerang, vulgar, atau sensitif"
+    },
+    {
+      "kode": "bahas_kompetitor",
+      "pesan": "Dilarang membahas brand kompetitor"
+    },
+    {
+      "kode": "clickbait_berlebihan",
+      "pesan": "Dilarang membuat narasi provokatif/clickbait berlebihan"
     }
   ],
   "peringatan": [
@@ -32,7 +48,16 @@
     "Ozzaskin Level Up Whitening Sunscreen SPF 40 PA+++",
     "Ozzaskin Glow Set Whitening Spray 5 in 1"
   ],
+  "hard_selling_dilarang": true,
   "hook_wajib": "Niken Salindry, sinden cilik yang sudah manggung sejak kelas 2 SD.",
+  "momen_wajib": [
+    "latar belakang keluarga seni dan mulai tampil sejak kecil",
+    "pandangan soal pacaran, pasangan, dan rumah tangga",
+    "kehidupan sosial dan penggemar",
+    "cerita masa kecil ikut ayah mendalang",
+    "pengalaman kerja, sekolah, atau rencana kuliah",
+    "penampilan lagu \"Negoro Angin\" jika sesuai."
+  ],
   "hashtags": [
     "#NikenSalindry",
     "#NikenXOzzasin",

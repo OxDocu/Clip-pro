@@ -55,8 +55,14 @@ def analisa_pola(teks: str) -> dict:
     t = teks
     aturan: dict = {"larangan": [], "peringatan": [], "do": [], "dont": []}
 
-    # --- Durasi: "14-180 detik" / "14–180 detik" ---
-    m = _cari_pola(t, r"(\d+)\s*[-–]\s*(\d+)\s*detik")
+    # --- Durasi: prioritas label klip/video agar tidak tertukar
+    # dengan durasi pembahasan produk. ---
+    m = _cari_pola(
+        t,
+        r"(?:durasi\s+(?:konten|klip|video)|durasi\s*:|minimal(?:\s+video)?\s+berdurasi)"
+        r"[^\d]{0,30}(\d+)\s*[-–]\s*(\d+)\s*detik")
+    if not m:
+        m = _cari_pola(t, r"(\d+)\s*[-–]\s*(\d+)\s*detik")
     if m:
         aturan["durasi_detik"] = {"min": int(m.group(1)), "maks": int(m.group(2))}
     m = _cari_pola(t, r"minimal(?:\s+video)?\s+berdurasi\s+(\d+)\s*detik")
@@ -86,9 +92,13 @@ def analisa_pola(teks: str) -> dict:
         aturan["produk_posisi"] = "akhir"
     m = _cari_pola(
         t,
-        r"(?:pembahasan\s+produk|produk).{0,120}?"
-        r"(?:durasi\s+(?:minimal|min\.?)|minimal\s+durasi|selama)"
-        r"\s*(\d+)\s*[-–]\s*(\d+)\s*detik")
+        r"(?:durasi\s+(?:pembahasan\s+)?produk|pembahasan\s+produk).{0,120}?"
+        r"(?:minimal|min\.?|selama|durasi)?\s*(\d+)\s*[-–]\s*(\d+)\s*detik")
+    if not m:
+        m = _cari_pola(
+            t,
+            r"(?:minimal|min\.?)\s+(?:durasi\s+)?(?:produk\s+)?(?:adalah\s+)?"
+            r"(\d+)\s*[-–]\s*(\d+)\s*detik")
     if m:
         aturan["produk_durasi_detik"] = {
             "min": int(m.group(1)), "maks": int(m.group(2))}
@@ -111,12 +121,81 @@ def analisa_pola(teks: str) -> dict:
     aturan["produk_nama"] = list(dict.fromkeys(
         nama.strip().rstrip(".;") for nama in nama_produk if nama.strip()))
 
+    if _cari_pola(
+            t,
+            r"jangan\s+(?:hard\s+selling|hard\s+sell)"
+            r"|(?:hard\s+selling|hard\s+sell)\s+(?:dilarang|tidak\s+diperbolehkan)"
+            r"|dilarang\s+(?:hard\s+selling|hard\s+sell)"):
+        aturan["hard_selling_dilarang"] = True
+    if _cari_pola(
+            t,
+            r"(?:isi\s+(?:clip|konten)\s+)?hard\s+selling\s+(?:wajib|harus)"
+            r"|hard\s+selling\s+(?:adalah\s+)?wajib"
+            r"|wajib.{0,40}hard\s+selling"):
+        aturan["hard_selling_wajib"] = True
+
     # --- Hook wajib dan batas waktu hook ---
     m = _cari_pola(
         t,
         r"hook\s+wajib\s*:?\s*(?:\r?\n\s*)?[\"“]([^\"”]+)[\"”]")
     if m:
         aturan["hook_wajib"] = m.group(1).strip()
+    if "hook_wajib" not in aturan:
+        m = _cari_pola(t, r"(?im)^\s*HOOK\s+WAJIB\s*:?\s*(.+?)\s*$")
+        if m:
+            kandidat = m.group(1).strip().strip("\"“”")
+            if kandidat:
+                aturan["hook_wajib"] = kandidat
+        if "hook_wajib" not in aturan:
+            m = _cari_pola(
+                t,
+                r"(?is)^\s*HOOK\s+WAJIB\s*:?\s*$\s*[\"“]?([^\"”\r\n]+)")
+            if m:
+                aturan["hook_wajib"] = m.group(1).strip().rstrip(".")
+                if not aturan["hook_wajib"].endswith("."):
+                    aturan["hook_wajib"] += "."
+
+    # --- Momen/footage wajib ---
+    momen_wajib: list[str] = []
+    for nama_section in ("Momen wajib", "MOMEN WAJIB",
+                         "MATERI CERITA/FOOTAGE", "FOOTAGE WAJIB"):
+        momen_wajib.extend(_daftar_baris(t, nama_section))
+
+    if not momen_wajib:
+        m = _cari_pola(
+            t,
+            r"(?is)^\s*(?:MATERI CERITA/FOOTAGE|FOOTAGE/[\w ]*|"
+            r"MOMEN WAJIB)\s*:?\s*$"
+            r"((?:(?!^\s*(?:HOOK|PRODUK|JANGAN|DO|DON'T|DONT|"
+            r"ATURAN|HASHTAG)\b).*\r?\n?)*)")
+        if m:
+            for b in m.group(1).splitlines():
+                item = re.sub(r"^\s*[•\-*]\s*", "", b).strip()
+                if item:
+                    item = re.sub(r"\s*[.;]\s*$", "", item).strip()
+                    momen_wajib.append(item)
+
+    # Pola format eksplisit: "- momen ..." atau "Momen wajib: ..."
+    for m in re.finditer(
+            r"(?im)^\s*(?:momen\s+wajib|footage\s+wajib)\s*:?\s*(.+?)\s*$", t):
+        item = re.sub(r"^[•\-*]\s*", "", m.group(1)).strip()
+        if item:
+            momen_wajib.append(item)
+
+    # Pisahkan daftar yang ditulis satu baris dengan titik koma agar
+    # bisa dicocokkan sebagai momen individual oleh segment selector.
+    momen_diperluas: list[str] = []
+    for item in momen_wajib:
+        item = re.sub(
+            r"^Pilih momen yang nyambung:\s*", "", item,
+            flags=re.IGNORECASE)
+        for pecahan in re.split(r"\s*[;]\s*", item):
+            pecahan = re.sub(r"^\s*[•\-*]\s*", "", pecahan).strip()
+            if pecahan:
+                momen_diperluas.append(pecahan)
+    momen_wajib = momen_diperluas
+    if momen_wajib:
+        aturan["momen_wajib"] = list(dict.fromkeys(momen_wajib))
     m = _cari_pola(t, r"hook\s*(?:yang\s*menarik\s*)?(?:dalam\s*)?(\d+)\s*detik\s*pertama")
     if m:
         aturan["hook_maks_detik"] = int(m.group(1))
@@ -137,6 +216,23 @@ def analisa_pola(teks: str) -> dict:
          "Dilarang menghilangkan keranjang selama campaign berjalan"),
         ("bahas_di_luar_materi", r"dilarang\s+clip\s+membahas\s+di\s+luar\s+materi",
          "Dilarang membahas di luar materi"),
+        ("ubah_konteks", r"mengubah\s+(?:makna|konteks|konteks\s+obrolan)"
+         r"|ubah\s+konteks",
+         "Dilarang mengubah konteks atau makna percakapan"),
+        ("hook_menyerang_vulgar_sensitif",
+         r"hook\s+(?:menyerang|vulgar|sensitif)"
+         r"|membuat\s+narasi\s+(?:provokatif|clickbait)"
+         r"|hook.*(?:menyerang|vulgar|sensitif)",
+         "Dilarang membuat hook menyerang, vulgar, atau sensitif"),
+        ("bahas_kompetitor",
+         r"brand\s+kompetitor|membahas\s+(?:brand\s+)?kompetitor",
+         "Dilarang membahas brand kompetitor"),
+        ("wajah_anak_orang_lain",
+         r"wajah\s+anak\s+orang\s+lain|anak\s+orang\s+lain",
+         "Dilarang memakai wajah anak orang lain"),
+        ("clickbait_berlebihan",
+         r"clickbait|narasi\s+provokatif",
+         "Dilarang membuat narasi provokatif/clickbait berlebihan"),
     ]
     for kode, pola, pesan in cek_larangan:
         if _cari_pola(t, pola):
@@ -231,6 +327,13 @@ def tulis_hasil(aturan: dict, folder: Path, nama_campaign: str = "") -> tuple[Pa
         baris.append(f"- Hook wajib: “{aturan['hook_wajib']}”")
     if aturan.get("hook_maks_detik"):
         baris.append(f"- Hook menarik wajib dalam {aturan['hook_maks_detik']} detik pertama")
+    if aturan.get("momen_wajib"):
+        baris += ["", "## Momen/footage wajib"] + \
+                 [f"- {m}" for m in aturan["momen_wajib"]]
+    if aturan.get("hard_selling_dilarang"):
+        baris.append("- Hard selling DILARANG")
+    if aturan.get("hard_selling_wajib"):
+        baris.append("- Hard selling WAJIB")
     if aturan.get("gabung_antar_sumber") is False:
         baris.append("- Sumber TIDAK boleh digabung antar video")
     if aturan["larangan"]:

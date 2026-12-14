@@ -4,9 +4,11 @@ Pemakaian:
     python3 project.py init <folder> --nama "Nama Campaign"
     python3 project.py fetch <folder-project>
     python3 project.py analyze <folder-project>
+    python3 project.py transcribe <folder-project>
     python3 project.py select <folder-project>
     python3 project.py approve <folder-project> S01,S03
     python3 project.py build <folder-project> [--caption|--tanpa-caption]
+    python3 project.py export-pieces <folder-project>
     python3 project.py check <folder-project>
     python3 project.py pack <folder-project>
     python3 project.py guide <folder-project>
@@ -14,7 +16,8 @@ Pemakaian:
 Alur: init -> isi project.yaml + brief.txt -> fetch (unduh semua
 sumber multi-jenis) -> analyze (brief jadi aturan.json +
 ringkasan-brief.md untuk diperiksa operator sebelum produksi) ->
-select (kandidat segmen dinilai pakai aturan brief) -> approve
+transcribe (cache semua bahan; cache lama dipertahankan) -> edit/validasi
+transkrip di UI -> select (kandidat segmen dinilai pakai aturan brief) -> approve
 (operator memilih segmen) -> build (render klip 9:16, caption
 opsional) -> check (kepatuhan vs brief) -> pack (paket pengajuan
 Clippo: caption + daftar URL per batch maks 10). Alternatif render:
@@ -106,6 +109,14 @@ def cmd_analyze(args) -> int:
     return 0
 
 
+def cmd_transcribe(args) -> int:
+    import segment_selector
+    baru, dilewati = segment_selector.transkrip_semua(Path(args.folder))
+    print(f"Transkrip selesai: {baru} bahan ditranskrip, "
+          f"{dilewati} cache dipakai/tidak berubah.")
+    return 0
+
+
 def cmd_select(args) -> int:
     import segment_selector
     kandidat = segment_selector.pilih_kandidat(Path(args.folder))
@@ -168,6 +179,26 @@ def cmd_guide(args) -> int:
     return 0
 
 
+def cmd_export_pieces(args) -> int:
+    import piece_exporter
+    try:
+        only_ids = None
+        if getattr(args, "only", None):
+            only_ids = [x.strip() for x in args.only.split(",") if x.strip()]
+        hasil = piece_exporter.ekspor_potongan(
+            Path(args.folder), only_ids=only_ids)
+    except (FileNotFoundError, ValueError) as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    print(f"{hasil['berhasil']} potongan berhasil, "
+          f"{hasil['gagal']} gagal -> {hasil['folder']}")
+    for pesan in hasil["daftar_gagal"]:
+        print(f"  GAGAL: {pesan}")
+    print(f"Catatan: {hasil['folder']}/potongan.md")
+    print(f"Manifest: {hasil['manifest']}")
+    return 1 if hasil["gagal"] and not hasil["berhasil"] else 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Mode project Clippo — clip-pro")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -185,6 +216,11 @@ def main() -> int:
     p.add_argument("folder")
     p.add_argument("--tanpa-gemini", action="store_true")
     p.set_defaults(fn=cmd_analyze)
+
+    p = sub.add_parser("transcribe", help="Transkrip bahan ke cache tanpa "
+                       "memilih kandidat")
+    p.add_argument("folder")
+    p.set_defaults(fn=cmd_transcribe)
 
     p = sub.add_parser("select", help="Pilih kandidat segmen dari bahan "
                                       "berdasarkan aturan brief")
@@ -217,6 +253,15 @@ def main() -> int:
                                      "untuk potong sendiri di CapCut")
     p.add_argument("folder")
     p.set_defaults(fn=cmd_guide)
+
+    p = sub.add_parser(
+        "export-pieces",
+        help="Ekspor potongan terpisah tanpa crop/reframe/subtitle")
+    p.add_argument("folder")
+    p.add_argument(
+        "--only",
+        help="Ekspor hanya id segmen terpilih, dipisahkan koma (mis. S07,S08)")
+    p.set_defaults(fn=cmd_export_pieces)
 
     args = ap.parse_args()
     return args.fn(args)

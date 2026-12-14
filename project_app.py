@@ -8,10 +8,12 @@ berjalan + penanda waktu, jadi kelihatan hidup selama menunggu.
 """
 import os
 import queue
+import json
 import subprocess
 import sys
 import threading
 import time
+from datetime import datetime
 
 import yaml
 
@@ -474,14 +476,15 @@ def cari_kandidat(folder):
     folder = (folder or "").strip()
     kosong = gr.CheckboxGroup(choices=[], value=[])
     if not folder:
-        yield "Isi dulu Folder project.", "", kosong
+        yield "Isi dulu Folder project.", "", kosong, ""
         return
     terakhir = ""
     for teks in _stream_cmd(["select", folder]):
         terakhir = teks
-        yield teks, "", kosong
+        yield teks, "", kosong, _peringatan_kandidat_basi(folder)
     daftar, pilihan = _daftar_kandidat(folder)
-    yield terakhir, daftar, gr.CheckboxGroup(choices=pilihan, value=[])
+    yield (terakhir, daftar, gr.CheckboxGroup(choices=pilihan, value=[]),
+           _peringatan_kandidat_basi(folder))
 
 
 def setujui(folder, terpilih):
@@ -505,6 +508,14 @@ def render_klip(folder, mode_caption):
     elif mode_caption == "Mati":
         args.append("--tanpa-caption")
     yield from _stream_cmd(args)
+
+
+def ekspor_potongan(folder):
+    folder = (folder or "").strip()
+    if not folder:
+        yield "Isi dulu Folder project."
+        return
+    yield from _stream_cmd(["export-pieces", folder])
 
 
 def cek_kepatuhan(folder):
@@ -537,6 +548,213 @@ def buat_panduan(folder):
         terakhir = teks
         yield teks, ""
     yield terakhir, _baca(Path(folder) / "output" / "panduan-edit.md")
+
+
+def daftar_bahan_transkrip(folder):
+    folder = (folder or "").strip()
+    if not folder:
+        return []
+    import segment_selector
+    return [video.name for video in segment_selector.daftar_bahan(Path(folder))]
+
+
+def _update_dropdown_transkrip(folder):
+    pilihan = daftar_bahan_transkrip(folder)
+    return gr.Dropdown(choices=pilihan, value=pilihan[0] if pilihan else None)
+
+
+def transkrip_bahan(folder):
+    folder = (folder or "").strip()
+    if not folder:
+        yield "Isi dulu Folder project.", gr.Dropdown(choices=[], value=None)
+        return
+    terakhir = ""
+    for teks in _stream_cmd(["transcribe", folder]):
+        terakhir = teks
+        yield teks, _update_dropdown_transkrip(folder)
+    yield terakhir, _update_dropdown_transkrip(folder)
+
+
+def kandidat_transkrip_basi(folder):
+    folder = Path(folder)
+    kandidat = folder / "kandidat-segmen.json"
+    if not kandidat.exists():
+        return False
+    marker = folder / ".kandidat-transkrip-basi"
+    if marker.exists():
+        return True
+    waktu_kandidat = kandidat.stat().st_mtime_ns
+    cache_dir = folder / "transkrip"
+    return cache_dir.exists() and any(
+        p.stat().st_mtime_ns > waktu_kandidat
+        for p in cache_dir.glob("*.json")
+    )
+
+
+def _peringatan_kandidat_basi(folder):
+    if kandidat_transkrip_basi(folder):
+        return ("⚠️ Kandidat segmen sudah basi karena cache transkrip berubah. "
+                "Jalankan **Cari Kandidat Segmen (select)** lagi. File "
+                "`kandidat-segmen.json` lama tetap disimpan.")
+    return ""
+
+
+def _format_transkrip_editor(segs):
+    tabel = [
+        [f"{float(seg['start']):.2f}", f"{float(seg['end']):.2f}",
+         str(seg.get("text", ""))]
+        for seg in segs
+    ]
+    import dictionary_manager
+    kamus = dictionary_manager.load_dictionary()
+    unknown_per_segmen = []
+    for seg in segs:
+        unknown = dictionary_manager.find_unknown_words(
+            [seg], kamus, min_frequency=1)
+        if unknown:
+            waktu = float(seg["start"])
+            daftar = ", ".join(sorted(unknown))
+            unknown_per_segmen.append(f"- {waktu:.2f}s: {daftar}")
+    if unknown_per_segmen:
+        saran = ("Kata tidak dikenal (saran saja, bukan koreksi otomatis):\n"
+                 + "\n".join(unknown_per_segmen))
+    else:
+        saran = "Tidak ada kata tidak dikenal yang terdeteksi."
+    return tabel, saran
+
+
+def muat_editor_transkrip(folder, nama_video):
+    folder = (folder or "").strip()
+    nama_video = (nama_video or "").strip()
+    if not folder or not nama_video:
+        return "Pilih folder project dan bahan video.", [], "", ""
+    import segment_selector
+    videos = {video.name: video
+              for video in segment_selector.daftar_bahan(Path(folder))}
+    video = videos.get(nama_video)
+    if video is None:
+        return "Bahan video tidak ditemukan. Perbarui pilihan bahan.", [], "", ""
+    cache = Path(folder) / "transkrip" / f"{video.stem}.json"
+    if not cache.exists():
+        return ("Cache transkrip belum ada. Jalankan Transkrip Bahan dulu.",
+                [], "", _peringatan_kandidat_basi(folder))
+    segs = json.loads(cache.read_text(encoding="utf-8-sig"))
+    tabel, saran = _format_transkrip_editor(segs)
+    return (f"{len(segs)} segmen dimuat dari {cache}. "
+            "Edit kolom Teks, lalu simpan.", tabel, saran,
+            _peringatan_kandidat_basi(folder))
+
+
+def _rows_from_editor(rows):
+    if rows is None:
+        return []
+    if hasattr(rows, "tolist"):
+        rows = rows.tolist()
+    elif hasattr(rows, "values"):
+        rows = rows.values.tolist()
+    if isinstance(rows, dict):
+        rows = rows.get("data", [])
+    return rows
+
+
+def _transkrip_dari_editor(folder, nama_video, rows):
+    import segment_selector
+    videos = {video.name: video
+              for video in segment_selector.daftar_bahan(Path(folder))}
+    video = videos.get((nama_video or "").strip())
+    if video is None:
+        raise ValueError("Pilih bahan video yang tersedia.")
+    cache = Path(folder) / "transkrip" / f"{video.stem}.json"
+    if not cache.exists():
+        raise FileNotFoundError(f"Cache transkrip tidak ditemukan: {cache}")
+    segs = json.loads(cache.read_text(encoding="utf-8-sig"))
+    rows = _rows_from_editor(rows)
+    if len(rows) != len(segs):
+        raise ValueError(
+            "Jumlah baris editor berubah. Muat ulang transkrip sebelum "
+            "menyimpan agar timestamp segmen tetap cocok.")
+    hasil = []
+    for seg, row in zip(segs, rows):
+        if not isinstance(row, (list, tuple)) or len(row) < 3:
+            raise ValueError("Format tabel transkrip tidak valid.")
+        baru = dict(seg)
+        teks = str(row[2] if row[2] is not None else "")
+        baru["text"] = teks
+        if teks != str(seg.get("text", "")):
+            segment_selector.perbarui_kata_segmen(baru, teks)
+        hasil.append(baru)
+    return cache, segs, hasil
+
+
+def _simpan_transkrip(folder, video_name, rows):
+    folder = Path((folder or "").strip())
+    cache, sebelumnya, segs = _transkrip_dari_editor(
+        folder, video_name, rows)
+    berubah = segs != sebelumnya
+    perlu_tulis = berubah or cache.read_bytes().startswith(b"\xef\xbb\xbf")
+    if perlu_tulis:
+        cache.write_text(json.dumps(segs, indent=2, ensure_ascii=False),
+                         encoding="utf-8")
+        kandidat = folder / "kandidat-segmen.json"
+        if kandidat.exists():
+            marker = folder / ".kandidat-transkrip-basi"
+            marker.write_text("Cache transkrip diedit.\n", encoding="utf-8")
+        log_path = folder / "transkrip-edit.log"
+        with log_path.open("a", encoding="utf-8") as log:
+            log.write(
+                f"[{datetime.now().isoformat(timespec='seconds')}] "
+                f"Transkrip {video_name} diedit; jalankan ulang select. "
+                f"Kandidat lama tidak dihapus.\n")
+    tabel, saran = _format_transkrip_editor(segs)
+    if berubah:
+        status = f"Perubahan transkrip {video_name} disimpan ke {cache}."
+    elif perlu_tulis:
+        status = f"Cache transkrip {video_name} disimpan tanpa BOM ke {cache}."
+    else:
+        status = "Tidak ada perubahan teks untuk disimpan."
+    if perlu_tulis:
+        status += (" Kandidat lama tetap disimpan; jalankan ulang select. "
+                   f"Log: {folder / 'transkrip-edit.log'}")
+    return status, tabel, saran, _peringatan_kandidat_basi(folder)
+
+
+def simpan_editor_transkrip(folder, nama_video, rows):
+    folder = (folder or "").strip()
+    if not folder:
+        return "Isi dulu Folder project.", [], "", ""
+    try:
+        return _simpan_transkrip(folder, nama_video, rows)
+    except (OSError, ValueError, json.JSONDecodeError) as e:
+        return f"Gagal menyimpan transkrip: {e}", rows, "", \
+            _peringatan_kandidat_basi(folder)
+
+
+def ganti_transkrip_global(folder, nama_video, rows, cari, ganti):
+    folder = (folder or "").strip()
+    if not folder:
+        return "Isi dulu Folder project.", [], "", ""
+    try:
+        import segment_selector
+        _, _, segs = _transkrip_dari_editor(folder, nama_video, rows)
+        segs, count = segment_selector.ganti_teks_transkrip(
+            segs, str(cari or ""), str(ganti or ""))
+        if count == 0:
+            status, tabel, saran, warning = _simpan_transkrip(
+                folder, nama_video, rows)
+            return (f"Teks '{cari}' tidak ditemukan. {status}",
+                    tabel, saran, warning)
+        tabel_awal, _ = _format_transkrip_editor(segs)
+        rows_baru = [
+            [row[0], row[1], seg["text"]]
+            for row, seg in zip(tabel_awal, segs)
+        ]
+        status, tabel, saran, warning = _simpan_transkrip(
+            folder, nama_video, rows_baru)
+        return (f"{count} penggantian disimpan. {status}",
+                tabel, saran, warning)
+    except (OSError, ValueError, json.JSONDecodeError) as e:
+        return f"Gagal mengganti teks transkrip: {e}", rows, "", \
+            _peringatan_kandidat_basi(folder)
 
 
 # ---------------------------------------------------------------- UI
@@ -612,9 +830,36 @@ def build_ui():
             btn_analyze = gr.Button("Analisa Brief (analyze)")
         ringkasan = gr.Textbox(label="Ringkasan brief", lines=10)
 
+        gr.Markdown("## 2a. Transkrip dan validasi bahan")
+        gr.Markdown(
+            "Transkripkan bahan satu kali, periksa nama/istilah, lalu edit "
+            "teks segmen sebelum memilih kandidat. Cache yang sudah ada "
+            "tidak ditranskrip ulang. Kolom timestamp hanya referensi; "
+            "perubahan teks akan menyelaraskan ulang kata tanpa menghapus "
+            "waktunya.")
+        btn_transcribe = gr.Button("Transkrip Bahan (transcribe)")
+        transcript_video = gr.Dropdown(
+            label="Bahan video", choices=[], value=None)
+        btn_load_transcript = gr.Button("Muat Transkrip")
+        transcript_table = gr.Dataframe(
+            headers=["Mulai (s)", "Selesai (s)", "Teks"],
+            datatype=["str", "str", "str"], type="array",
+            interactive=True, row_count=(1, "dynamic"),
+            label="Segmen transkrip")
+        unknown_words = gr.Markdown()
+        with gr.Row():
+            find_text = gr.Textbox(label="Cari", placeholder="protobomin")
+            replace_text = gr.Textbox(label="Ganti", placeholder="protabumin")
+            btn_replace = gr.Button("Ganti di semua segmen + kata")
+        with gr.Row():
+            btn_save_transcript = gr.Button("Simpan Edit Transkrip",
+                                            variant="primary")
+            transcript_stale_warning = gr.Markdown()
+
         gr.Markdown("## 3. Pilih segmen")
         btn_select = gr.Button("Cari Kandidat Segmen (select)")
         daftar = gr.Textbox(label="Daftar kandidat + alasan skor", lines=10)
+        candidate_stale_warning = gr.Markdown()
         centang = gr.CheckboxGroup(label="Centang segmen yang disetujui",
                                    choices=[])
         btn_approve = gr.Button("Setujui Pilihan (approve)")
@@ -626,6 +871,7 @@ def build_ui():
             label="Caption klip (matikan bila bahan sudah ada caption bakar)")
         with gr.Row():
             btn_build = gr.Button("Render Klip (build)")
+            btn_export_pieces = gr.Button("Ekspor Potongan")
             btn_guide = gr.Button("Buat Panduan CapCut (guide)")
 
         gr.Markdown("## 5. Cek dan kemas")
@@ -660,9 +906,35 @@ def build_ui():
                          [status, g_key_status, g_key])
         btn_fetch.click(unduh_bahan, [folder], [status])
         btn_analyze.click(analisa, [folder, cb_gemini], [status, ringkasan])
-        btn_select.click(cari_kandidat, [folder], [status, daftar, centang])
+        folder.change(_update_dropdown_transkrip, [folder], [transcript_video])
+        btn_transcribe.click(
+            transkrip_bahan, [folder], [status, transcript_video])
+        btn_load_transcript.click(
+            muat_editor_transkrip, [folder, transcript_video],
+            [status, transcript_table, unknown_words,
+             transcript_stale_warning])
+        transcript_video.change(
+            muat_editor_transkrip, [folder, transcript_video],
+            [status, transcript_table, unknown_words,
+             transcript_stale_warning])
+        btn_save_transcript.click(
+            simpan_editor_transkrip,
+            [folder, transcript_video, transcript_table],
+            [status, transcript_table, unknown_words,
+             transcript_stale_warning])
+        btn_replace.click(
+            ganti_transkrip_global,
+            [folder, transcript_video, transcript_table, find_text,
+             replace_text],
+            [status, transcript_table, unknown_words,
+             transcript_stale_warning])
+        btn_select.click(
+            cari_kandidat, [folder],
+            [status, daftar, centang, candidate_stale_warning])
         btn_approve.click(setujui, [folder, centang], [status])
         btn_build.click(render_klip, [folder, mode_caption], [status])
+        btn_export_pieces.click(
+            ekspor_potongan, [folder], [status])
         btn_guide.click(buat_panduan, [folder], [status, laporan])
         btn_check.click(cek_kepatuhan, [folder], [status, laporan])
         btn_pack.click(buat_paket, [folder], [status])
