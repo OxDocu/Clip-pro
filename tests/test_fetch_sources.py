@@ -10,6 +10,57 @@ import fetch_sources
 
 
 class TestFetchSources(unittest.TestCase):
+    def test_ytdlp_reads_fake_stream_and_filters_partial_candidates(self):
+        with tempfile.TemporaryDirectory(prefix="clippro-ytdlp-test-") as tmp:
+            output = Path(tmp)
+
+            class FakeProcess:
+                def __init__(self):
+                    self.stdout = io.StringIO(
+                        "[download] 25.0% of 100MiB\n"
+                        "[Merger] Merging formats\n"
+                    )
+                    self.returncode = 0
+                    self.command = None
+
+                def poll(self):
+                    return self.returncode
+
+                def wait(self, timeout=None):
+                    return self.returncode
+
+                def terminate(self):
+                    self.returncode = -15
+
+                def kill(self):
+                    self.returncode = -9
+
+            fake = FakeProcess()
+
+            def fake_popen(command, **kwargs):
+                fake.command = command
+                return fake
+
+            (output / "Video.mp4.part").write_bytes(b"partial")
+            (output / "Video.mp4.ytdl").write_bytes(b"partial")
+            (output / "Video.mp4").write_bytes(b"complete")
+            fake_output = io.StringIO()
+
+            with patch.object(fetch_sources.subprocess, "Popen",
+                              side_effect=fake_popen):
+                selected = fetch_sources._unduh_ytdlp(
+                    "https://youtube.com/watch?v=test",
+                    output,
+                    "Video",
+                    clock=lambda: 0.0,
+                    stream=fake_output,
+                )
+
+            self.assertEqual(selected, output / "Video.mp4")
+            self.assertIn("--newline", fake.command)
+            self.assertIn("--continue", fake.command)
+            self.assertIn("[download] 25.0%", fake_output.getvalue())
+
     def test_format_progress_includes_bytes_speed_and_eta(self):
         text = fetch_sources.format_progress(
             downloaded=60 * 1024 * 1024,

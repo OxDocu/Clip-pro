@@ -21,9 +21,10 @@ import subprocess
 import sys
 import mimetypes
 import os
-import select
 import time
 import zipfile
+import queue
+import threading
 from html.parser import HTMLParser
 from pathlib import PurePosixPath
 from urllib.parse import urlsplit, urlunsplit
@@ -368,10 +369,13 @@ def _unduh_nextcloud(url: str, dir_tujuan: Path, nama: str) -> Path:
     return _unduh_http(url_download, target)
 
 
-def _unduh_ytdlp(url: str, dir_tujuan: Path, nama: str) -> Path:
+def _unduh_ytdlp(url: str, dir_tujuan: Path, nama: str,
+                  stall_timeout: float = 120.0,
+                  clock=time.monotonic, stream=None) -> Path:
     dir_tujuan.mkdir(parents=True, exist_ok=True)
     pola_nama = str(dir_tujuan / f"{nama}.%(ext)s")
-    cmd = [sys.executable, "-m", "yt_dlp", "-f", "bv*+ba/b",
+    cmd = [sys.executable, "-m", "yt_dlp", "--newline", "--continue",
+           "-f", "bv*+ba/b",
            "--merge-output-format", "mp4", "-o", pola_nama, url]
     if shutil.which("node"):
         cmd.extend(["--js-runtimes", "node"])
@@ -384,21 +388,47 @@ def _unduh_ytdlp(url: str, dir_tujuan: Path, nama: str) -> Path:
         raise RuntimeError(f"yt-dlp gagal dijalankan untuk {url}: {e}") from e
 
     output_tail: list[str] = []
-    last_activity = time.monotonic()
+    output_queue: queue.Queue = queue.Queue()
+    reader_done = threading.Event()
+    reader_error: list[BaseException] = []
     assert proses.stdout is not None
-    while proses.poll() is None:
+
+    def baca_output() -> None:
         try:
-            siap, _, _ = select.select([proses.stdout], [], [], 1.0)
-        except (OSError, ValueError):
-            siap = []
-        if siap:
-            baris = proses.stdout.readline()
-            if baris:
-                print(baris, end="", flush=True)
-                output_tail.append(baris)
-                output_tail[:] = output_tail[-20:]
-                last_activity = time.monotonic()
-        elif time.monotonic() - last_activity >= 120:
+            while True:
+                baris = proses.stdout.readline()
+                if not baris:
+                    break
+                output_queue.put(("line", baris))
+        except BaseException as exc:
+            reader_error.append(exc)
+        finally:
+            reader_done.set()
+            output_queue.put(("done", None))
+
+    pembaca = threading.Thread(target=baca_output, daemon=True)
+    pembaca.start()
+    output_stream = stream or sys.stdout
+    last_activity = clock()
+
+    while True:
+        try:
+            jenis, baris = output_queue.get(timeout=1.0)
+        except queue.Empty:
+            jenis, baris = None, None
+
+        if jenis == "line":
+            print(baris, end="", file=output_stream, flush=True)
+            output_tail.append(baris)
+            output_tail[:] = output_tail[-20:]
+            last_activity = clock()
+        elif jenis == "done":
+            pass
+
+        return_code = proses.poll()
+        if reader_done.is_set() and return_code is not None:
+            break
+        if clock() - last_activity >= stall_timeout:
             proses.terminate()
             try:
                 proses.wait(timeout=5)
@@ -407,26 +437,34 @@ def _unduh_ytdlp(url: str, dir_tujuan: Path, nama: str) -> Path:
                 proses.wait()
             raise RuntimeError(
                 f"yt-dlp stall untuk {url}: tidak ada output selama "
-                f"120 detik. File parsial yt-dlp dipertahankan jika ada; "
-                "retry biasanya melanjutkan dengan bagian .ytdl."
+                f"{stall_timeout:g} detik. File parsial yt-dlp "
+                "dipertahankan jika ada; retry biasanya melanjutkan "
+                "dengan bagian .ytdl."
             )
+
+    if reader_error:
+        raise RuntimeError(
+            f"yt-dlp gagal membaca output untuk {url}: {reader_error[0]}"
+        )
     return_code = proses.wait()
-    try:
-        while True:
-            siap, _, _ = select.select([proses.stdout], [], [], 0.0)
-            if not siap:
-                break
-            baris = proses.stdout.readline()
-            if not baris:
-                break
-            print(baris, end="", flush=True)
+    # Selalu kosongkan item yang mungkin masih menunggu di queue.
+    while True:
+        try:
+            jenis, baris = output_queue.get_nowait()
+        except queue.Empty:
+            break
+        if jenis == "line":
+            print(baris, end="", file=output_stream, flush=True)
             output_tail.append(baris)
-    except (OSError, ValueError):
-        pass
     tail = "".join(output_tail)[-500:]
     if return_code != 0:
         raise RuntimeError(f"yt-dlp gagal untuk {url}:\n{tail}")
-    kandidat = sorted(dir_tujuan.glob(f"{nama}.*"))
+    kandidat = sorted(
+        p for p in dir_tujuan.glob(f"{nama}.*")
+        if p.is_file()
+        and ".part" not in p.name.lower()
+        and not p.name.lower().endswith(".ytdl")
+    )
     if not kandidat:
         raise RuntimeError(f"yt-dlp selesai tapi file tidak ditemukan: {nama}")
     return kandidat[0]
