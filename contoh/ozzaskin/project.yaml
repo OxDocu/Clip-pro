@@ -1,0 +1,89 @@
+versi_skema: 2
+campaign:
+  nama: "Ozzaskin"
+  url: ""
+  platform: [tiktok, instagram]
+  bahasa: id
+  kategori: skincare
+  mulai: ""
+  berakhir: ""
+  bayaran:
+    jenis: cpm
+    nilai: ""
+    klaim_maks_views: null
+    sisa_budget_persen: null
+  durasi_detik:
+    min: 30
+    maks: 60
+  kualitas:
+    resolusi_min: "1080p"
+    rasio: "9:16"
+    subtitle: true
+    watermark_logo: false
+  ai_editing: boleh_caption_saja
+  keranjang_kuning: true
+  keranjang_kuning_min_hari: 7
+  cta: "Cek keranjang kuning"
+  spark_code: ""
+  qr_wajib: false
+produk:
+  nama: "Ozzaskin"
+  alias: ["Ozza"]
+  link: ""
+  wajib_tampil: true
+  wajib_dibahas: true
+  posisi: awal
+  masuk_maks_detik: 5
+  durasi_min_detik: 10
+  durasi_maks_detik: 20
+  hard_selling: bebas
+hook:
+  maks_detik: 3
+  wajib_persis: ""
+  alternatif: []
+  sumber: ""
+bahan:
+  - id: "O01"
+    nama: "Hook Ozzaskin"
+    peran: hook
+    jenis: drive_file
+    url: ""
+    path: ""
+    wajib: true
+    gabung: false
+    cara_pakai: aset_utuh
+  - id: "O02"
+    nama: "Video Testimoni"
+    peran: testimoni
+    jenis: youtube
+    url: ""
+    path: ""
+    wajib: true
+    gabung: true
+    cara_pakai: transkrip_dan_pilih_segmen
+aturan:
+  wajib: ["Produk tampil dalam 5 detik"]
+  momen_wajib: []
+  larangan:
+    - kode: overclaim
+      teks: "Dilarang overclaim"
+      aksi: larangan
+  do: []
+  dont: []
+posting:
+  hashtags: ["#Ozzaskin"]
+  tags: ["@ozzaskin"]
+  caption_wajib: ""
+syarat_submit:
+  min_followers: null
+  min_views: null
+  min_like_rate_persen: null
+  retensi_hari: 7
+checklist: []
+perlu_cek_manual: []
+brief:
+  file: brief.txt
+  teks: ""
+  url: ""
+render:
+  caption: true

@@ -1,6 +1,93 @@
 nama: "PROTABUMIN X VIOR (Keranjang Kuning)"
 platform: [tiktok]
 bahasa: id
+versi_skema: 2
+
+campaign:
+  nama: "PROTABUMIN X VIOR (Keranjang Kuning)"
+  url: ""
+  platform: [tiktok]
+  bahasa: id
+  kategori: kesehatan
+  durasi_detik:
+    min: 30
+    maks: 60
+  kualitas:
+    resolusi_min: "1080p"
+    rasio: "9:16"
+    subtitle: true
+    watermark_logo: false
+  ai_editing: tidak_disebut
+  keranjang_kuning: true
+  keranjang_kuning_min_hari: 7
+  cta: "Cek keranjang kuning"
+  spark_code: ""
+  qr_wajib: false
+
+produk:
+  nama: "Protabumin Careos"
+  alias: []
+  link: ""
+  wajib_tampil: true
+  wajib_dibahas: true
+  posisi: akhir
+  masuk_maks_detik: 30
+  durasi_min_detik: 6
+  durasi_maks_detik: 10
+  hard_selling: bebas
+
+hook:
+  maks_detik: 5
+  wajib_persis: ""
+  alternatif: []
+  sumber: ""
+
+bahan:
+  - id: "P01"
+    nama: "ProtaBumin x Clippo - Nita Vior.mp4"
+    peran: isi
+    jenis: drive_file
+    url: ""
+    path: ""
+    wajib: true
+    gabung: true
+    cara_pakai: transkrip_dan_pilih_segmen
+  - id: "P02"
+    nama: "FOOTAGE PRODUCT"
+    peran: footage_wajib
+    jenis: drive_folder
+    url: ""
+    path: ""
+    wajib: true
+    gabung: true
+    cara_pakai: aset_utuh
+  - id: "P03"
+    nama: "Surat Izin Clip"
+    peran: surat_izin
+    jenis: google_doc
+    url: ""
+    path: ""
+    wajib: false
+    gabung: false
+    cara_pakai: dokumen
+
+aturan:
+  wajib: ["Produk dibahas di akhir"]
+  momen_wajib: []
+  larangan:
+    - kode: reupload_tanpa_edit
+      teks: "Dilarang reupload tanpa editing"
+      aksi: larangan
+  do: []
+  dont: []
+
+syarat_submit:
+  min_followers: null
+  min_views: null
+  min_like_rate_persen: null
+  retensi_hari: null
+checklist: []
+perlu_cek_manual: []
 
 sumber:
   - nama: "ProtaBumin x Clippo - Nita Vior.mp4"

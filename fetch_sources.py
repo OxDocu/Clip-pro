@@ -583,37 +583,55 @@ def unduh_semua(manifest) -> list[dict]:
     """Unduh semua sumber + aset + brief, sambil mencatat kegagalan per item."""
     manifest.siapkan_folder()
     hasil = []
-    for s in manifest.sumber:
-        url = s.url or s.path
-        print(f"Mengunduh sumber: {s.nama} ...")
-        try:
-            hasil.append(unduh_sumber(url, manifest.dir_bahan, s.nama))
-        except Exception as e:
-            jenis, _ = klasifikasi(url)
-            print(f"  Gagal mengunduh sumber {s.nama!r}: {e}")
-            hasil.append({"nama": s.nama, "jenis": jenis, "error": str(e)})
-    for a in manifest.aset:
-        url = a.get("url") or a.get("path", "")
-        if not url:
-            continue
-        print(f"Mengunduh aset: {a['nama']} ...")
-        try:
-            hasil.append(unduh_sumber(url, manifest.dir_aset, a["nama"]))
-        except Exception as e:
-            jenis, _ = klasifikasi(url)
-            print(f"  Gagal mengunduh aset {a['nama']!r}: {e}")
-            hasil.append({"nama": a["nama"], "jenis": jenis, "error": str(e)})
+    if getattr(manifest, "versi_skema", 1) >= 2:
+        role_aset = {
+            "poster", "logo", "qr", "surat_izin", "brief",
+            "b_roll", "testimoni", "produk_akhir", "footage_wajib",
+        }
+        for bahan in manifest.bahan:
+            lokasi = bahan.url or bahan.path
+            if not lokasi:
+                continue
+            target = manifest.dir_aset if bahan.peran in role_aset else manifest.dir_bahan
+            label = "aset" if bahan.peran in role_aset else "sumber"
+            print(f"Mengunduh {label}: {bahan.nama} ...")
+            try:
+                hasil.append(unduh_sumber(lokasi, target, bahan.nama))
+            except Exception as e:
+                jenis, _ = klasifikasi(lokasi)
+                print(f"  Gagal mengunduh {label} {bahan.nama!r}: {e}")
+                hasil.append({"nama": bahan.nama, "jenis": jenis, "error": str(e)})
+    else:
+        for s in manifest.sumber:
+            url = s.url or s.path
+            print(f"Mengunduh sumber: {s.nama} ...")
+            try:
+                hasil.append(unduh_sumber(url, manifest.dir_bahan, s.nama))
+            except Exception as e:
+                jenis, _ = klasifikasi(url)
+                print(f"  Gagal mengunduh sumber {s.nama!r}: {e}")
+                hasil.append({"nama": s.nama, "jenis": jenis, "error": str(e)})
+        for a in manifest.aset:
+            url = a.get("url") or a.get("path", "")
+            if not url:
+                continue
+            print(f"Mengunduh aset: {a['nama']} ...")
+            try:
+                hasil.append(unduh_sumber(url, manifest.dir_aset, a["nama"]))
+            except Exception as e:
+                jenis, _ = klasifikasi(url)
+                print(f"  Gagal mengunduh aset {a['nama']!r}: {e}")
+                hasil.append({"nama": a["nama"], "jenis": jenis, "error": str(e)})
     if manifest.brief_url:
         lokal = manifest.folder / (manifest.brief_file or "brief.txt")
         if lokal.exists() and lokal.stat().st_size > 0:
             print("Brief lokal sudah ada — unduhan brief dilewati.")
         else:
-            print("Mengunduh brief ...")
+            print("Mengunduh brief...")
             try:
-                hasil.append(unduh_sumber(manifest.brief_url, manifest.folder,
-                                           "brief"))
+                hasil.append(unduh_sumber(
+                    manifest.brief_url, manifest.folder, "brief"))
             except Exception as e:
                 jenis, _ = klasifikasi(manifest.brief_url)
-                print(f"  Gagal mengunduh brief: {e}")
                 hasil.append({"nama": "brief", "jenis": jenis, "error": str(e)})
     return hasil

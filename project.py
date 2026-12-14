@@ -88,6 +88,20 @@ def cmd_analyze(args) -> int:
               "lalu jalankan fetch dulu).", file=sys.stderr)
         return 1
     aturan = brief_analyzer.analisa_brief(teks, pakai_gemini=not args.tanpa_gemini)
+    # Isi field skema v2 dari brief hanya bila field manual masih kosong.
+    yaml_path = m.folder / "project.yaml"
+    try:
+        import yaml
+        raw = yaml.safe_load(yaml_path.read_text(encoding="utf-8")) or {}
+        raw = project_manifest.isi_skema_v2_dari_brief(
+            raw if isinstance(raw, dict) else {}, teks)
+        yaml_path.write_text(
+            yaml.safe_dump(raw, allow_unicode=True, sort_keys=False,
+                           default_flow_style=False),
+            encoding="utf-8")
+    except (OSError, yaml.YAMLError) as e:
+        print(f"Peringatan: skema v2 tidak diperbarui dari brief: {e}",
+              file=sys.stderr)
     # Hashtag/tag/produk dari manifest melengkapi yang ada di brief
     aturan["hashtags"] = sorted(set(aturan.get("hashtags", []) + m.hashtags))
     aturan["tags"] = sorted(set(aturan.get("tags", []) + m.tags))
@@ -179,6 +193,35 @@ def cmd_guide(args) -> int:
     return 0
 
 
+def cmd_validate(args) -> int:
+    folder = Path(args.folder)
+    yaml_path = folder / "project.yaml"
+    if not yaml_path.exists():
+        print(f"project.yaml tidak ditemukan: {yaml_path}", file=sys.stderr)
+        return 1
+    try:
+        m = project_manifest.muat_manifest(yaml_path)
+        import yaml
+        data = yaml.safe_load(yaml_path.read_text(encoding="utf-8")) or {}
+        hasil = project_manifest.validasi_manifest(m, data)
+    except (OSError, yaml.YAMLError, ValueError) as e:
+        print(f"VALIDASI GAGAL: {e}", file=sys.stderr)
+        return 1
+    keras = [x for x in hasil if x["level"] == "keras"]
+    peringatan = [x for x in hasil if x["level"] != "keras"]
+    if keras:
+        for x in keras:
+            print(f"PERINGATAN KERAS [{x['kode']}]: {x['pesan']}")
+    if peringatan:
+        for x in peringatan:
+            print(f"PERINGATAN [{x['kode']}]: {x['pesan']}")
+    if not hasil:
+        print("VALIDASI OK: manifest project memenuhi skema v2.")
+    print(f"Ringkasan: {len(keras)} peringatan keras, "
+          f"{len(peringatan)} peringatan.")
+    return 1 if keras else 0
+
+
 def cmd_export_pieces(args) -> int:
     import piece_exporter
     try:
@@ -253,6 +296,12 @@ def main() -> int:
                                      "untuk potong sendiri di CapCut")
     p.add_argument("folder")
     p.set_defaults(fn=cmd_guide)
+
+    p = sub.add_parser(
+        "validate",
+        help="Validasi project.yaml v2 dan kompatibilitas skema lama")
+    p.add_argument("folder")
+    p.set_defaults(fn=cmd_validate)
 
     p = sub.add_parser(
         "export-pieces",

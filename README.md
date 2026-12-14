@@ -67,6 +67,30 @@ dan validasi bahan**, then run **3. Pilih segmen**. Existing transcript
 caches are kept and reused; transcript edits are saved to the same cache.
 After editing, run `select` again because existing candidates are stale.
 
+### Skema project.yaml v2
+
+Project Clippo mendukung `versi_skema: 2` untuk menyimpan data campaign
+lengkap: kampanye, produk, hook, bahan berperan, aturan larangan, posting,
+syarat submit, checklist, dan render. File lama yang memakai `nama`,
+`platform`, `sumber`, `brief`, `posting`, dan `aset` tetap terbaca tanpa
+mengubah perilaku pipeline lama.
+
+Contoh skema v2 tersedia di:
+
+- `contoh/protabumin/project.yaml`
+- `contoh/ozzaskin/project.yaml`
+- `contoh/juva/project.yaml`
+
+Validasi manifest:
+
+    python3 project.py validate projects/campaign
+
+Validasi menampilkan peringatan keras untuk nama/platform/durasi kosong,
+bahan wajib tanpa lokasi, produk wajib tanpa posisi/timing, caption bakar saat
+AI editing dilarang, keranjang kuning tanpa batas hari, hashtag yang tidak
+diisi, serta butir yang masih perlu cek manual. Field atau kode larangan yang
+tidak dikenal tetap dipertahankan dan dilaporkan sebagai peringatan.
+
 ### Ekspor potongan project tanpa reframe
 
 Setelah segmen dipilih dan disetujui, ekspor potongan terpisah:
