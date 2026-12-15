@@ -51,6 +51,43 @@ def _daftar_baris(teks: str, penanda_awal: str) -> list[str]:
     return hasil
 
 
+def pecah_momen_wajib(item: str) -> list[str]:
+    """Pisahkan satu baris momen/footage menjadi item-item individual."""
+    teks = str(item or "").strip()
+    teks = re.sub(r"^[•\-\*\d\.\)\s]+", "", teks).strip()
+
+    for _ in range(3):
+        lama = teks
+        teks = re.sub(
+            r"^(?:pilih\s+momen\s+yang\s+nyambung|"
+            r"footage\s+wajib(?:\s+dimasukkan)?|momen\s+wajib|"
+            r"dimasukkan)\s*:?\s*",
+            "",
+            teks,
+            flags=re.IGNORECASE,
+        ).strip()
+        if teks == lama:
+            break
+
+    hasil: list[str] = []
+    for pecahan in re.split(r"\s*[;,]\s*", teks):
+        bersih = re.sub(r"^[•\-\*\d\.\)\s]+", "", pecahan).strip()
+        bersih = re.sub(r"\s*[.;,]+\s*$", "", bersih).strip()
+        if bersih:
+            hasil.append(bersih)
+    return hasil
+
+
+def pecah_daftar_momen_wajib(daftar: list) -> list[str]:
+    """Normalisasi daftar momen lama dan hasil ekstraksi baru."""
+    hasil: list[str] = []
+    for item in daftar or []:
+        for momen in pecah_momen_wajib(str(item)):
+            if momen not in hasil:
+                hasil.append(momen)
+    return hasil
+
+
 def analisa_pola(teks: str) -> dict:
     t = teks
     aturan: dict = {"larangan": [], "peringatan": [], "do": [], "dont": []}
@@ -182,18 +219,9 @@ def analisa_pola(teks: str) -> dict:
         if item:
             momen_wajib.append(item)
 
-    # Pisahkan daftar yang ditulis satu baris dengan titik koma agar
-    # bisa dicocokkan sebagai momen individual oleh segment selector.
-    momen_diperluas: list[str] = []
-    for item in momen_wajib:
-        item = re.sub(
-            r"^Pilih momen yang nyambung:\s*", "", item,
-            flags=re.IGNORECASE)
-        for pecahan in re.split(r"\s*[;]\s*", item):
-            pecahan = re.sub(r"^\s*[•\-*]\s*", "", pecahan).strip()
-            if pecahan:
-                momen_diperluas.append(pecahan)
-    momen_wajib = momen_diperluas
+    # Pisahkan daftar koma/titik koma dalam satu baris menjadi momen
+    # individual agar scorer tidak menerima satu frasa gabungan.
+    momen_wajib = pecah_daftar_momen_wajib(momen_wajib)
     if momen_wajib:
         aturan["momen_wajib"] = list(dict.fromkeys(momen_wajib))
     m = _cari_pola(t, r"hook\s*(?:yang\s*menarik\s*)?(?:dalam\s*)?(\d+)\s*detik\s*pertama")
