@@ -343,6 +343,14 @@ def muat_manifest(path_yaml: str | Path) -> Manifest:
 
     def infer_peran(nama: str) -> str:
         n = (nama or "").lower()
+        if "__produk" in n or "__produk__" in n:
+            return "produk_akhir"
+        if "__general" in n or "general" in n and ("zodia" in n or "footage" in n):
+            return "isi"
+        if "footage wajib" in n or "footage_wajib" in n:
+            return "footage_wajib"
+        if "podcast" in n or "video panjang" in n:
+            return "isi"
         if "produk akhir" in n or "product end" in n:
             return "produk_akhir"
         if "testimoni" in n or "testimonial" in n:
@@ -371,10 +379,15 @@ def muat_manifest(path_yaml: str | Path) -> Manifest:
         for index, item in enumerate(bahan_data, 1):
             if not isinstance(item, dict):
                 raise ValueError(f"bahan ke-{index} harus berupa mapping")
+            nama_item = str(item.get("nama") or "")
+            subfolder_item = " ".join(str(x) for x in (item.get("subfolder") or []))
+            peran_item = str(item.get("peran") or "").strip()
+            if not peran_item:
+                peran_item = infer_peran(f"{nama_item} {subfolder_item}")
             bahan.append(Bahan(
                 id=str(item.get("id") or f"B{index:02d}"),
-                nama=str(item.get("nama") or ""),
-                peran=str(item.get("peran") or infer_peran(str(item.get("nama") or ""))),
+                nama=nama_item,
+                peran=peran_item,
                 jenis=str(item.get("jenis") or ""),
                 url=str(item.get("url") or ""),
                 path=str(item.get("path") or ""),

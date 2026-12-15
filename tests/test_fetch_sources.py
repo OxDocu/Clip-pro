@@ -297,6 +297,32 @@ class TestFetchSources(unittest.TestCase):
                 "https://cloud.example/index.php/s/share/download", target)
             self.assertEqual(result, target)
 
+    def test_existing_asset_prefix_is_skipped_without_download(self):
+        with tempfile.TemporaryDirectory(
+                prefix="clippro-fetch-existing-") as tmp:
+            root = Path(tmp)
+            bahan = root / "bahan"
+            aset = root / "aset"
+            bahan.mkdir()
+            aset.mkdir()
+            lama = bahan / (
+                "FOOTAGE-WAJIB-PRODUK---Zodia-General-dan-Produk__clip.mp4"
+            )
+            lama.write_bytes(b"old-footage")
+
+            with patch.object(fetch_sources, "_unduh_http",
+                              side_effect=AssertionError(
+                                  "network download should be skipped")) as download:
+                hasil = fetch_sources.unduh_sumber(
+                    "https://cloud.example/index.php/s/share",
+                    aset,
+                    "FOOTAGE-WAJIB-PRODUK",
+                )
+
+            download.assert_not_called()
+            self.assertTrue(hasil["dilewati"])
+            self.assertEqual(Path(hasil["file"]), lama)
+
 
 if __name__ == "__main__":
     unittest.main()

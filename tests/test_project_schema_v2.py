@@ -143,6 +143,25 @@ class TestProjectSchemaV2(unittest.TestCase):
                 {"file": "Hook khusus__ssstik.io_1796981933410.mp4"}),
             "hook")
 
+    def test_legacy_fetch_names_infer_product_general_and_podcast_roles(self):
+        self.assertEqual(
+            piece_exporter._peran(
+                self.folder,
+                {"file": "FOOTAGE-WAJIB-PRODUK---Zodia__Produk__clip.mp4",
+                 "peran": "b-roll"}),
+            "produk-akhir")
+        self.assertEqual(
+            piece_exporter._peran(
+                self.folder,
+                {"file": "FOOTAGE-WAJIB-PRODUK---Zodia__General__clip.mp4",
+                 "peran": "b-roll"}),
+            "isi")
+        self.assertEqual(
+            piece_exporter._peran(
+                self.folder,
+                {"file": "LUNA & BOIYEN SHOCK podcast.mp4"}),
+            "isi")
+
     def test_brief_fill_does_not_overwrite_manual_fields(self):
         data = {
             "versi_skema": 2,

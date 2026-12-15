@@ -16,6 +16,7 @@ file lokal di folder project:
 from __future__ import annotations
 
 import re
+import json
 import shutil
 import subprocess
 import sys
@@ -535,12 +536,81 @@ def _ekspor_teks_google(jenis: str, doc_id: str, target: Path) -> Path:
     return _unduh_http(url, target)
 
 
-def unduh_sumber(url: str, dir_tujuan: Path, nama: str) -> dict:
+def _file_sumber_sudah_ada(dir_tujuan: Path, nama: str) -> Path | None:
+    """Cari hasil fetch lama tanpa membuka koneksi jaringan."""
+    aman = re.sub(r"[^\w\- ]+", "", nama).strip().replace(" ", "-") or "sumber"
+    target = Path(dir_tujuan)
+    direktori = [target]
+    if target.parent:
+        bahan = target.parent / "bahan"
+        if bahan != target:
+            direktori.append(bahan)
+
+    marker = target / f".{aman}.complete"
+    if marker.is_file():
+        kandidat_marker = sorted(
+            p for p in target.glob(f"{aman}__*")
+            if p.is_file() and p.stat().st_size > 0
+        )
+        if kandidat_marker:
+            return kandidat_marker[0]
+        return marker
+
+    log = target.parent / "sumber.json"
+    if log.is_file():
+        try:
+            catatan = json.loads(log.read_text(encoding="utf-8-sig"))
+            if isinstance(catatan, list):
+                for item in catatan:
+                    if not isinstance(item, dict) or item.get("error"):
+                        continue
+                    if str(item.get("nama", "")).strip() != str(nama).strip():
+                        continue
+                    lama = item.get("file")
+                    if lama:
+                        p = Path(lama)
+                        kandidat_lama = [
+                            p,
+                            target.parent / p,
+                            Path.cwd() / p,
+                        ]
+                        for kandidat in kandidat_lama:
+                            if kandidat.is_file() and kandidat.stat().st_size > 0:
+                                return kandidat
+        except (OSError, json.JSONDecodeError):
+            pass
+
+    prefiks = nama.lower().replace("_", "-").replace(" ", "-")
+    for direktori_cari in direktori:
+        if not direktori_cari.is_dir():
+            continue
+        for p in direktori_cari.iterdir():
+            if not p.is_file() or p.stat().st_size <= 0:
+                continue
+            if ".part" in p.name.lower() or p.name.lower().endswith(".ytdl"):
+                continue
+            nama_file = p.name.lower().replace("_", "-").replace(" ", "-")
+            prefix_aman = prefiks.lower()
+            aman_nama = aman.lower().replace("_", "-").replace(" ", "-")
+            if (nama_file.startswith(prefix_aman) or
+                    nama_file.startswith(aman_nama)):
+                return p
+    return None
+
+
+def unduh_sumber(url: str, dir_tujuan: Path, nama: str,
+                 force: bool = False) -> dict:
     """Unduh satu sumber. Kembalikan dict hasil {nama, jenis, file}.
     Sumber yang file-nya sudah ada di dir_tujuan dilewati (fetch aman
     diulang setelah gagal di tengah — tidak mengunduh ulang/duplikat)."""
     jenis, ident = klasifikasi(url)
     aman = re.sub(r"[^\w\- ]+", "", nama).strip().replace(" ", "-") or "sumber"
+    if not force:
+        sudah_lama = _file_sumber_sudah_ada(dir_tujuan, nama)
+        if sudah_lama:
+            print(f"  Sudah ada: {sudah_lama.name} — dilewati.")
+            return {"nama": nama, "jenis": jenis, "file": str(sudah_lama),
+                    "dilewati": True}
     if jenis not in ("lokal", "kosong", "nextcloud") and Path(dir_tujuan).exists():
         sudah = sorted(p for p in Path(dir_tujuan).glob(f"{aman}*")
                        if p.is_file()
@@ -579,7 +649,7 @@ def unduh_sumber(url: str, dir_tujuan: Path, nama: str) -> dict:
     return {"nama": nama, "jenis": jenis, "file": str(berkas)}
 
 
-def unduh_semua(manifest) -> list[dict]:
+def unduh_semua(manifest, force: bool = False) -> list[dict]:
     """Unduh semua sumber + aset + brief, sambil mencatat kegagalan per item."""
     manifest.siapkan_folder()
     hasil = []
@@ -596,7 +666,7 @@ def unduh_semua(manifest) -> list[dict]:
             label = "aset" if bahan.peran in role_aset else "sumber"
             print(f"Mengunduh {label}: {bahan.nama} ...")
             try:
-                hasil.append(unduh_sumber(lokasi, target, bahan.nama))
+                hasil.append(unduh_sumber(lokasi, target, bahan.nama, force=force))
             except Exception as e:
                 jenis, _ = klasifikasi(lokasi)
                 print(f"  Gagal mengunduh {label} {bahan.nama!r}: {e}")
@@ -606,7 +676,7 @@ def unduh_semua(manifest) -> list[dict]:
             url = s.url or s.path
             print(f"Mengunduh sumber: {s.nama} ...")
             try:
-                hasil.append(unduh_sumber(url, manifest.dir_bahan, s.nama))
+                hasil.append(unduh_sumber(url, manifest.dir_bahan, s.nama, force=force))
             except Exception as e:
                 jenis, _ = klasifikasi(url)
                 print(f"  Gagal mengunduh sumber {s.nama!r}: {e}")
@@ -617,7 +687,7 @@ def unduh_semua(manifest) -> list[dict]:
                 continue
             print(f"Mengunduh aset: {a['nama']} ...")
             try:
-                hasil.append(unduh_sumber(url, manifest.dir_aset, a["nama"]))
+                hasil.append(unduh_sumber(url, manifest.dir_aset, a["nama"], force=force))
             except Exception as e:
                 jenis, _ = klasifikasi(url)
                 print(f"  Gagal mengunduh aset {a['nama']!r}: {e}")

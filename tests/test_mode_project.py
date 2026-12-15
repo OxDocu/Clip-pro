@@ -139,6 +139,31 @@ class TestSelector(ProjectFixture):
         self.assertIn("cerita masa kecil ikut ayah mendalang", alasan)
         self.assertNotIn("Momen wajib cocok: ['kecil'", alasan)
 
+    def test_momen_ozzaskin_partial_match_mengalahkan_kata_tanya_generic(self):
+        aturan = json.loads(json.dumps(self.aturan))
+        aturan["produk_posisi"] = "akhir"
+        aturan["momen_wajib"] = [
+            "kapok pacaran",
+            "jadwal sekolah fleksibel",
+            "fans datang naik bus",
+            "product shot mengikuti pembahasan Vior",
+        ]
+        frasa = sel.kata_kunci_produk(aturan)
+        angle = sel.kata_angle(aturan)
+        generik = sel.nilai_kandidat(
+            sel.ratakan_kata(buat_segs([
+                (0.0, 30.0, "apa kabar semuanya kenapa kamu di sini"),
+            ])),
+            0.0, 30.0, aturan, frasa, angle)
+        wajib = sel.nilai_kandidat(
+            sel.ratakan_kata(buat_segs([
+                (0.0, 30.0, "akhirnya aku kapok pacaran jadwal sekolah "
+                            "fleksibel fans naik bus dan product shot Vior"),
+            ])),
+            0.0, 30.0, aturan, frasa, angle)
+        self.assertGreater(wajib["skor"], generik["skor"])
+        self.assertTrue(any("Momen wajib cocok" in a for a in wajib["alasan"]))
+
     def test_formatter_progress_bahan_memuat_i_n_eta_elapsed(self):
         teks = sel.format_progress_bahan(
             2, 4, "bahan.mp4", started_at=100.0, now=130.0,

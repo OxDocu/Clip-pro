@@ -60,7 +60,7 @@ def cmd_init(args) -> int:
 
 def cmd_fetch(args) -> int:
     m = project_manifest.muat_manifest(Path(args.folder) / "project.yaml")
-    hasil = fetch_sources.unduh_semua(m)
+    hasil = fetch_sources.unduh_semua(m, force=bool(getattr(args, "force", False)))
     log = m.folder / "sumber.json"
     log.write_text(json.dumps(hasil, indent=2, ensure_ascii=False),
                    encoding="utf-8")
@@ -387,6 +387,8 @@ def main() -> int:
 
     p = sub.add_parser("fetch", help="Unduh semua sumber project")
     p.add_argument("folder")
+    p.add_argument("--force", action="store_true",
+                   help="Unduh ulang meskipun hasil lama sudah ada")
     p.set_defaults(fn=cmd_fetch)
 
     p = sub.add_parser("analyze", help="Analisa brief jadi aturan terstruktur")
