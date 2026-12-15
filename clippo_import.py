@@ -212,6 +212,90 @@ def _extract_tags(text: str) -> list[str]:
     return list(dict.fromkeys(values))
 
 
+def parse_angka_indonesia(teks: str | int | float | None) -> int | float | None:
+    """Normalisasi angka Indonesia untuk ribuan/titik dan desimal/koma."""
+    if isinstance(teks, bool) or teks is None:
+        return None
+    if isinstance(teks, int):
+        return teks
+    if isinstance(teks, float):
+        return teks if teks.is_integer() else teks
+
+    raw = str(teks).strip()
+    if not raw:
+        return None
+    raw = re.sub(
+        r"(?i)\s*(?:%|persen|views?|viewers?|tayangan|penayangan|"
+        r"impresi)\s*$",
+        "",
+        raw,
+    )
+    raw = raw.replace("\u00a0", "").replace(" ", "")
+    raw = re.sub(r"(?i)(?:rp|idr)\s*", "", raw)
+    raw = raw.lstrip("$€£")
+    raw = raw.replace("_", "")
+
+    # Pisahkan tanda desimal yang eksplisit dengan koma.
+    if "," in raw:
+        parts = raw.split(",")
+        if len(parts) != 2:
+            return None
+        kiri, kanan = parts
+        kiri = kiri.replace(".", "")
+        if not kiri.isdigit() or not kanan.replace("-", "").isdigit():
+            return None
+        try:
+            return float(f"{kiri}.{kanan}")
+        except (TypeError, ValueError):
+            return None
+
+    raw = raw.strip("+")
+    raw = raw.rstrip(".,")
+    if not raw:
+        return None
+
+    if "." in raw:
+        groups = raw.split(".")
+        if not all(part.isdigit() for part in groups):
+            return None
+        # Format Indonesia: satu atau banyak titik pemisah ribuan.
+        # Contoh 1.000, 12.345, dan 1.000.000.
+        if len(groups) >= 2 and all(len(part) == 3 for part in groups[1:]):
+            return int("".join(groups))
+        # Titik tunggal dengan sisa bukan tiga digit diperlakukan desimal.
+        if len(groups) == 2:
+            try:
+                value = float(f"{groups[0]}.{groups[1]}")
+                return int(value) if value.is_integer() else value
+            except (TypeError, ValueError):
+                return None
+        return None
+
+    if raw.isdigit():
+        return int(raw)
+    if re.fullmatch(r"-?\d+", raw):
+        return int(raw)
+    return None
+
+
+def _parse_angka_int(teks: str | int | float | None) -> int | None:
+    value = parse_angka_indonesia(teks)
+    if value is None:
+        return None
+    if isinstance(value, float):
+        if not value.is_integer():
+            return None
+        return int(value)
+    return int(value)
+
+
+def _parse_angka_float(teks: str | int | float | None) -> float | None:
+    value = parse_angka_indonesia(teks)
+    if value is None:
+        return None
+    return float(value)
+
+
 def _extract_duration(text: str) -> tuple[int | None, int | None]:
     match = re.search(
         r"(?:durasi|duration)\s*[:\-]?\s*(\d+)\s*(?:-|sampai|sd|–|—)\s*(\d+)\s*(?:detik|seconds?|s)\b",
@@ -231,7 +315,7 @@ def _extract_duration(text: str) -> tuple[int | None, int | None]:
     return None, None
 
 
-def _extract_money(text: str) -> dict:
+def _extract_money(text: str, manual: list[dict] | None = None) -> dict:
     lower = text.lower()
     jenis = "cpm" if re.search(r"\bcpm\b", lower) else ""
     if not jenis and re.search(r"per\s*(?:video|konten)", lower):
@@ -242,15 +326,52 @@ def _extract_money(text: str) -> dict:
         text,
         re.I,
     )
-    budget_match = re.search(r"sisa(?:\s+budget)?\s*[:\-]?\s*(\d+(?:[.,]\d+)?)\s*%", text, re.I)
+    nilai_raw = match.group(1).strip() if match else ""
+    nilai = _parse_angka_int(nilai_raw) if nilai_raw else None
+    if not nilai_raw and manual is not None:
+        for line in text.splitlines():
+            if re.search(r"\b(?:bayaran|fee|cpm)\b|per\s+(?:video|konten)", line, re.I):
+                manual.append({"teks": "Nilai bayaran tidak terbaca"})
+                break
+    if nilai_raw and nilai is None and manual is not None:
+        manual.append({
+            "teks": f"Nilai bayaran tidak terbaca: {nilai_raw}"
+        })
+
+    klaim_raw = ""
+    for line in text.splitlines():
+        if not re.search(r"\b(?:klaim|maks(?:imal)?\s*(?:klaim|views?)?)\b", line, re.I):
+            continue
+        klaim_match = re.search(
+            r"(\d[\d.,]*(?:\s+\d[\d.,]*)*)\s*(?:views?|view)\b",
+            line,
+            re.I,
+        )
+        if klaim_match:
+            klaim_raw = klaim_match.group(1).strip()
+            break
+    klaim_maks_views = _parse_angka_int(klaim_raw) if klaim_raw else None
+    if klaim_raw and klaim_maks_views is None and manual is not None:
+        manual.append({
+            "teks": f"Klaim maks views tidak terbaca: {klaim_raw}"
+        })
+
+    budget_match = re.search(
+        r"sisa(?:\s+budget)?\s*[:\-]?\s*(\d[\d.,]*)\s*%",
+        text,
+        re.I,
+    )
+    budget_raw = budget_match.group(1).strip() if budget_match else ""
+    budget = _parse_angka_float(budget_raw) if budget_raw else None
+    if budget_raw and budget is None and manual is not None:
+        manual.append({
+            "teks": f"Sisa budget persen tidak terbaca: {budget_raw}%"
+        })
     return {
         "jenis": jenis,
-        "nilai": match.group(1).strip() if match else "",
-        "klaim_maks_views": None,
-        "sisa_budget_persen": (
-            float(budget_match.group(1).replace(",", "."))
-            if budget_match else None
-        ),
+        "nilai": nilai if nilai is not None else "",
+        "klaim_maks_views": klaim_maks_views,
+        "sisa_budget_persen": budget,
     }
 
 
@@ -342,16 +463,68 @@ def _extract_moment(text: str) -> list[str]:
     return list(dict.fromkeys(moments))
 
 
-def _extract_submit(text: str) -> dict:
-    def count(pattern: str) -> int | None:
+def _extract_submit(text: str, manual: list[dict] | None = None) -> dict:
+    def count(pattern: str, label: str) -> int | None:
         match = re.search(pattern, text, re.I)
-        return int(match.group(1)) if match else None
+        if not match:
+            return None
+        raw = match.group(1).strip()
+        value = _parse_angka_int(raw)
+        if value is None and manual is not None:
+            manual.append({"teks": f"{label} tidak terbaca: {raw}"})
+        return value
+
+    like_match = re.search(
+        r"(?:minimal|min\.?|minimum)?\s*like\s*rate\s*[:\-]?\s*"
+        r"(\d[\d.,]*)\s*%",
+        text,
+        re.I,
+    )
+    if not like_match:
+        like_match = re.search(
+            r"like\s*rate[^\d]*(\d[\d.,]*)\s*%",
+            text,
+            re.I,
+        )
+    if not like_match:
+        like_match = re.search(
+            r"(?:minimal|min\.?|minimum)\s+(?:sebanyak\s+)?"
+            r"(\d[\d.,]*)\s*%\s*(?:like\s*rate|engagement)",
+            text,
+            re.I,
+        )
+    like_raw = like_match.group(1).strip() if like_match else ""
+    like_rate = _parse_angka_float(like_raw) if like_raw else None
+    if like_raw and like_rate is None and manual is not None:
+        manual.append({
+            "teks": f"Like rate tidak terbaca: {like_raw}%"
+        })
+    if manual is not None:
+        for line in text.splitlines():
+            lower = line.lower()
+            if re.search(r"(?:minimal|min\.?|minimum)", lower) and re.search(
+                    r"(?:views?|view)\b", lower) and like_raw == "":
+                if not re.search(r"\d[\d.,]*(?:\s+\d[\d.,]*)*", line):
+                    manual.append({"teks": f"Minimal views tidak terbaca: {line.strip()}"})
+            if re.search(r"like\s*rate|engagement", lower) and "%" in line:
+                if like_match is None:
+                    manual.append({"teks": f"Like rate tidak terbaca: {line.strip()}"})
 
     return {
-        "min_followers": count(r"(?:minimal|min\.?|minimum)\s+(\d[\d.,]*)\s+followers"),
-        "min_views": count(r"(?:minimal|min\.?|minimum)\s+(\d[\d.,]*)\s+(?:views|view)"),
-        "min_like_rate_persen": None,
-        "retensi_hari": count(r"retensi\s*(?:\d*\s+hari|[:\-]?\s*)(\d+)\s*hari"),
+        "min_followers": count(
+            r"(?:minimal|min\.?|minimum)\s+(\d[\d.,]*)\s+followers",
+            "Minimal followers",
+        ),
+        "min_views": count(
+            r"(?:minimal|min\.?|minimum)\s+"
+            r"(\d[\d.,]*(?:\s+\d[\d.,]*)*)\s+(?:views|view)",
+            "Minimal views",
+        ),
+        "min_like_rate_persen": like_rate,
+        "retensi_hari": count(
+            r"retensi\s*(?:\d*\s+hari|[:\-]?\s*)(\d[\d.,]*)\s*hari",
+            "Retensi hari",
+        ),
     }
 
 
@@ -466,7 +639,8 @@ def parse_campaign_text(teks: str, campaign_url: str = "") -> dict:
     kategori = _extract_named(teks, ("kategori", "category"))
     mulai = _extract_dates(teks)
     durasi_min, durasi_maks = _extract_duration(teks)
-    bayaran = _extract_money(teks)
+    bayaran_manual: list[dict] = []
+    bayaran = _extract_money(teks, bayaran_manual)
     hook = _extract_hook(teks)
     product, product_manual = _extract_product(teks)
     yellow, yellow_days = _extract_keranjang(teks)
@@ -490,7 +664,9 @@ def parse_campaign_text(teks: str, campaign_url: str = "") -> dict:
             if item.strip()
         ]
 
-    manual = product_manual + material_manual
+    submit_manual: list[dict] = []
+    syarat_submit = _extract_submit(teks, submit_manual)
+    manual = product_manual + material_manual + bayaran_manual + submit_manual
     qr_wajib = bool(re.search(r"\bqr\b.{0,40}(wajib|required|harus)", teks, re.I))
 
     data = {
@@ -536,7 +712,7 @@ def parse_campaign_text(teks: str, campaign_url: str = "") -> dict:
             "tags": tags,
             "caption_wajib": "",
         },
-        "syarat_submit": _extract_submit(teks),
+        "syarat_submit": syarat_submit,
         "checklist": checklist,
         "perlu_cek_manual": manual,
         "brief": {"teks": teks, "file": "brief.txt", "url": ""},

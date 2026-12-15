@@ -37,6 +37,10 @@ class TestClippoImport(unittest.TestCase):
         self.assertEqual(campaign["kategori"], "kesehatan")
         self.assertEqual(campaign["mulai"], "2026-12-20")
         self.assertEqual(campaign["bayaran"]["jenis"], "cpm")
+        self.assertEqual(campaign["bayaran"]["nilai"], 150000)
+        self.assertEqual(campaign["bayaran"]["klaim_maks_views"], 1000000)
+        self.assertEqual(data["syarat_submit"]["min_views"], 1000000)
+        self.assertEqual(data["syarat_submit"]["min_like_rate_persen"], 0.5)
         self.assertEqual(campaign["durasi_detik"], {"min": 30, "maks": 60})
         self.assertTrue(campaign["keranjang_kuning"])
         self.assertEqual(campaign["keranjang_kuning_min_hari"], 7)
@@ -48,6 +52,35 @@ class TestClippoImport(unittest.TestCase):
         self.assertIn("zodia_folder", types)
         self.assertIn("google_doc", types)
         self.assertIn("drive_file", types)
+
+    def test_indonesian_number_formats_are_normalized(self):
+        cases = {
+            "1.000": 1000,
+            "Rp1.000.000": 1000000,
+            "1.234.567": 1234567,
+            "1 000 000": 1000000,
+            "123.45": 123.45,
+            "0,5": 0.5,
+            "0,5%": 0.5,
+            "1.000.000 views": 1000000,
+            "1.000.000 view": 1000000,
+            "1.500.000 tayangan": 1500000,
+        }
+        for raw, expected in cases.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(
+                    clippo_import.parse_angka_indonesia(raw),
+                    expected,
+                )
+
+        data = self.parse("clippo_angka.html")
+        campaign = data["campaign"]
+        self.assertEqual(campaign["bayaran"]["nilai"], 1000000)
+        self.assertEqual(campaign["bayaran"]["klaim_maks_views"], 2500000)
+        self.assertEqual(campaign["bayaran"]["sisa_budget_persen"], 12.5)
+        self.assertEqual(data["syarat_submit"]["min_views"], 1500000)
+        self.assertEqual(data["syarat_submit"]["min_followers"], 10000)
+        self.assertEqual(data["syarat_submit"]["min_like_rate_persen"], 0.5)
 
     def test_ozzaskin_fixture_extracts_hook_podcast_and_drive(self):
         data = self.parse("clippo_ozzaskin.html")
@@ -73,6 +106,24 @@ class TestClippoImport(unittest.TestCase):
         self.assertIn("footage_wajib", roles)
         self.assertIn("isi", roles)
         self.assertTrue(data["perlu_cek_manual"])
+
+    def test_unreadable_numbers_are_manual_and_import_continues(self):
+        data = clippo_import.parse_campaign_text(
+            "Nama campaign: Angka Tidak Pasti\n"
+            "Bayaran CPM: belum diketahui\n"
+            "Minimal views: belum diketahui\n"
+            "Like rate minimal: belum diketahui%\n"
+        )
+        self.assertEqual(data["campaign"]["bayaran"]["nilai"], "")
+        self.assertIsNone(data["syarat_submit"]["min_views"])
+        self.assertIsNone(data["syarat_submit"]["min_like_rate_persen"])
+        manual = "\n".join(
+            item["teks"] if isinstance(item, dict) else str(item)
+            for item in data["perlu_cek_manual"]
+        )
+        self.assertIn("bayaran", manual.lower())
+        self.assertIn("views", manual.lower())
+        self.assertIn("like rate", manual.lower())
 
     def test_login_gated_text_fails_clearly(self):
         raw = (FIXTURES / "clippo_login.txt").read_text(encoding="utf-8")
