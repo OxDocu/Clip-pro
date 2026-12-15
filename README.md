@@ -123,6 +123,27 @@ AI editing dilarang, keranjang kuning tanpa batas hari, hashtag yang tidak
 diisi, serta butir yang masih perlu cek manual. Field atau kode larangan yang
 tidak dikenal tetap dipertahankan dan dilaporkan sebagai peringatan.
 
+### Form manual campaign
+
+Buka UI dengan `python3 project_app.py`, lalu buka
+`http://127.0.0.1:7860` dan gunakan accordion **Form manual campaign —
+Deskripsi, Brief, Angle, Bahan**. Form terstruktur menampilkan bagian
+**Deskripsi**, **Panduan Campaign**, **Brief Campaign**, **Angle Konten**,
+**Sumber dan Bahan Video**, **Syarat Submit**, dan **Perlu Cek Manual**.
+Isi field dan tabel bahan tanpa fetch atau unduhan, pilih folder project,
+lalu klik **Buat Project dari Form**. Tombol ini menulis `project.yaml`,
+`brief.txt`, dan `ringkasan-clippo.md`, lalu menampilkan validasi otomatis.
+
+Gunakan **Muat project.yaml ke form** untuk mengisi field dari project v2
+yang sudah ada. Setelah diedit, simpan ulang tanpa menghilangkan field lain
+yang tidak ditampilkan.
+
+Setara CLI:
+
+    python3 project.py form-template projects/campaign
+    python3 project.py save-form projects/campaign \
+      --json projects/campaign/form-campaign.json
+
 ### Ekspor potongan project tanpa reframe
 
 Setelah segmen dipilih dan disetujui, ekspor potongan terpisah:

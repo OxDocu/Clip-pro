@@ -32,6 +32,8 @@ import json
 import sys
 from pathlib import Path
 
+import yaml
+
 import brief_analyzer
 import fetch_sources
 import project_manifest
@@ -250,6 +252,81 @@ def cmd_import_clippo(args) -> int:
     return 1 if keras else 0
 
 
+def cmd_form_template(args) -> int:
+    import project_app
+    folder = Path(args.folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    form = project_app.muat_project_ke_form(folder) if (
+        folder / "project.yaml"
+    ).exists() else {
+        "nama_campaign": "",
+        "url_clippo": "",
+        "brand_kategori": "",
+        "platform": ["tiktok"],
+        "bahasa": "id",
+        "tanggal_mulai": "",
+        "bayaran_jenis": "",
+        "bayaran_nilai": "",
+        "klaim_maks_views": None,
+        "sisa_budget_persen": None,
+        "produk_nama": "",
+        "produk_alias": [],
+        "posisi_produk": "bebas",
+        "produk_masuk_maks_detik": None,
+        "produk_durasi_min": None,
+        "produk_durasi_maks": None,
+        "hard_selling": "bebas",
+        "durasi_min": None,
+        "durasi_maks": None,
+        "hook_wajib_persis": "",
+        "hook_alternatif": [],
+        "do": [],
+        "dont": [],
+        "larangan_kode": [],
+        "momen_wajib": [],
+        "bahan": [],
+        "hashtags": [],
+        "tags": [],
+        "min_followers": None,
+        "min_views": None,
+        "min_like_rate_persen": None,
+        "retensi_hari": None,
+        "perlu_cek_manual": [],
+        "teks_brief": "",
+    }
+    target = folder / "form-campaign.json"
+    target.write_text(
+        json.dumps(form, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    print(f"Template form: {target}")
+    return 0
+
+
+def cmd_save_form(args) -> int:
+    import project_app
+    json_path = Path(args.json)
+    if not json_path.exists():
+        print(f"File JSON form tidak ditemukan: {json_path}", file=sys.stderr)
+        return 1
+    try:
+        form = json.loads(json_path.read_text(encoding="utf-8"))
+        result = project_app.buat_project_dari_form(args.folder, form)
+    except (OSError, json.JSONDecodeError, ValueError, yaml.YAMLError) as exc:
+        print(f"SIMPAN FORM GAGAL: {exc}", file=sys.stderr)
+        return 1
+    keras = result["peringatan_keras"]
+    print(f"Project dibuat: {result['project_yaml']}")
+    print(f"Brief: {result['brief']}")
+    print(f"Ringkasan: {result['ringkasan']}")
+    print(f"Validasi otomatis: {len(keras)} peringatan keras.")
+    for warning in keras:
+        print(
+            f"PERINGATAN KERAS [{warning['kode']}]: {warning['pesan']}",
+        )
+    return 1 if keras else 0
+
+
 def cmd_validate(args) -> int:
     folder = Path(args.folder)
     yaml_path = folder / "project.yaml"
@@ -353,6 +430,20 @@ def main() -> int:
                                      "untuk potong sendiri di CapCut")
     p.add_argument("folder")
     p.set_defaults(fn=cmd_guide)
+
+    p = sub.add_parser(
+        "form-template",
+        help="Buat template JSON untuk form manual campaign")
+    p.add_argument("folder")
+    p.set_defaults(fn=cmd_form_template)
+
+    p = sub.add_parser(
+        "save-form",
+        help="Simpan project dari JSON form manual campaign")
+    p.add_argument("folder")
+    p.add_argument("--json", required=True, metavar="FILE",
+                   help="File JSON hasil form campaign")
+    p.set_defaults(fn=cmd_save_form)
 
     p = sub.add_parser(
         "validate",

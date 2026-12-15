@@ -761,25 +761,44 @@ def validasi_manifest(manifest: Manifest, data_yaml: dict | None = None) -> list
             if not isinstance(item, dict):
                 continue
             peran = item.get("peran")
+            wajib_bahan = bool(item.get("wajib", False))
             if peran not in (None, "") and peran not in PERAN_BAHAN_Dikenal:
                 hasil.append(_peringatan(
                     "field_tidak_dikenal",
                     f"Peran bahan ke-{index} tidak dikenal: {peran}",
-                    "peringatan",
+                    "keras" if wajib_bahan else "peringatan",
+                ))
+            if wajib_bahan and not str(peran or "").strip():
+                hasil.append(_peringatan(
+                    "bahan_wajib_peran_kosong",
+                    f"Bahan wajib ke-{index} belum memiliki peran",
+                    "keras",
                 ))
             jenis = item.get("jenis")
             if jenis not in (None, "") and jenis not in JENIS_BAHAN_Dikenal:
                 hasil.append(_peringatan(
                     "field_tidak_dikenal",
                     f"Jenis bahan ke-{index} tidak dikenal: {jenis}",
-                    "peringatan",
+                    "keras" if wajib_bahan else "peringatan",
+                ))
+            if wajib_bahan and not str(jenis or "").strip():
+                hasil.append(_peringatan(
+                    "bahan_wajib_jenis_kosong",
+                    f"Bahan wajib ke-{index} belum memiliki jenis link",
+                    "keras",
                 ))
             cara_pakai = item.get("cara_pakai")
             if cara_pakai not in (None, "") and cara_pakai not in CARA_PAKAI_Dikenal:
                 hasil.append(_peringatan(
                     "field_tidak_dikenal",
                     f"Cara pakai bahan ke-{index} tidak dikenal: {cara_pakai}",
-                    "peringatan",
+                    "keras" if wajib_bahan else "peringatan",
+                ))
+            if wajib_bahan and not str(cara_pakai or "").strip():
+                hasil.append(_peringatan(
+                    "bahan_wajib_cara_pakai_kosong",
+                    f"Bahan wajib ke-{index} belum memiliki cara pakai",
+                    "keras",
                 ))
     return hasil
 
