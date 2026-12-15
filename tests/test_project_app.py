@@ -275,7 +275,8 @@ class TestManualCampaignForm(unittest.TestCase):
                 "qr_wajib": True,
             },
             "produk": {"nama": "Sunscreen", "posisi": "akhir",
-                       "masuk_maks_detik": 30, "hard_selling": "dilarang"},
+                       "masuk_maks_detik": 30, "durasi_min_detik": 10,
+                       "durasi_maks_detik": 45, "hard_selling": "dilarang"},
             "hook": {"wajib_persis": "Kulit nyaman",
                      "alternatif": ["Coba sekarang"]},
             "bahan": [{"id": "B01", "nama": "Hook", "peran": "hook",
@@ -313,6 +314,9 @@ class TestManualCampaignForm(unittest.TestCase):
         self.assertEqual(len(loaded), 272)
         self.assertEqual(loaded[1], [0])
         self.assertEqual(loaded[3], "Ozzaskin")
+        self.assertEqual(loaded[17], 30)
+        self.assertEqual(loaded[18], 10)
+        self.assertEqual(loaded[19], 45)
         self.assertEqual(loaded[47], "Hook")
         self.assertEqual(loaded[48], "Hook")
         self.assertEqual(loaded[49], "File lokal")
@@ -330,6 +334,9 @@ class TestManualCampaignForm(unittest.TestCase):
         saved = yaml.safe_load(
             (self.folder / "project.yaml").read_text(encoding="utf-8"))
         self.assertEqual(saved["nama"], "Ozzaskin edit")
+        self.assertEqual(saved["produk"]["masuk_maks_detik"], 30)
+        self.assertEqual(saved["produk"]["durasi_min_detik"], 10)
+        self.assertEqual(saved["produk"]["durasi_maks_detik"], 45)
         self.assertEqual(saved["bahan"][0]["subfolder"], ["nested"])
         self.assertEqual(saved["bahan"][0]["field_kustom"], "tetap")
         self.assertEqual(saved["bahan"][0]["key_message"], "Nyaman")

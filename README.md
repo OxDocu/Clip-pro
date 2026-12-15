@@ -138,10 +138,14 @@ bahan** untuk baris baru, atau **Hapus baris** untuk menghapusnya. Isian
 utama per baris adalah label, peran, jenis link, URL/path, dan Wajib. Field
 cara pakai dan detail tambahan tersedia di **Detail bahan (opsional)**.
 
+Pada bagian **Deskripsi**, posisi produk dan batas masuk produk dilengkapi
+dengan **Durasi produk min/maks (detik)**. Ini berbeda dari durasi campaign
+min/maks yang ada di **Brief Campaign**.
+
 Field produksi utama tampil di bagian atas. Bayaran, kualitas, alias,
-spark/QR, detail produk/brief/angle, dan perlu cek manual ditempatkan di
-**Lanjutan (opsional)** yang tertutup secara default; nilainya dari
-project.yaml yang dimuat tetap dipertahankan bila tidak diedit.
+spark/QR, opsi produk lainnya, detail brief/angle, dan perlu cek manual
+ditempatkan di **Lanjutan (opsional)** yang tertutup secara default; nilainya
+dari project.yaml yang dimuat tetap dipertahankan bila tidak diedit.
 
 Folder tujuan wajib diisi di dekat tombol form dan tersinkron dengan field
 **Folder project** di bagian atas. Klik **Buat Project dari Form** untuk
