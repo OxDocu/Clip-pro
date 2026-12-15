@@ -67,6 +67,97 @@ dan validasi bahan**, then run **3. Pilih segmen**. Existing transcript
 caches are kept and reused; transcript edits are saved to the same cache.
 After editing, run `select` again because existing candidates are stale.
 
+### Skema project.yaml v2
+
+Project Clippo mendukung `versi_skema: 2` untuk menyimpan data campaign
+lengkap: kampanye, produk, hook, bahan berperan, aturan larangan, posting,
+syarat submit, checklist, dan render. File lama yang memakai `nama`,
+`platform`, `sumber`, `brief`, `posting`, dan `aset` tetap terbaca tanpa
+mengubah perilaku pipeline lama.
+
+Contoh skema v2 tersedia di:
+
+- `contoh/protabumin/project.yaml`
+- `contoh/ozzaskin/project.yaml`
+- `contoh/juva/project.yaml`
+
+Validasi manifest:
+
+    python3 project.py validate projects/campaign
+
+### Impor campaign Clippo
+
+Impor halaman campaign Clippo ke project skema v2 tanpa menjalankan fetch,
+sehingga hasil dapat diperiksa operator sebelum bahan diunduh:
+
+    python3 project.py import-clippo \
+      https://app.clippo.id/campaigns/<id> projects/campaign
+
+Halaman Clippo login-gated dapat diambil memakai Cookie sesi melalui
+environment variable, tanpa menyimpan Cookie atau password di repository:
+
+    export CLIPPO_COOKIE='nama_cookie=nilai_cookie'
+    python3 project.py import-clippo \
+      https://app.clippo.id/campaigns/<id> projects/campaign
+
+Jika tidak memiliki akses Cookie, simpan HTML atau teks halaman lalu pilih
+jalur parser yang sama:
+
+    python3 project.py import-clippo \
+      https://app.clippo.id/campaigns/<id> projects/campaign \
+      --from-html campaign.html
+    python3 project.py import-clippo \
+      https://app.clippo.id/campaigns/<id> projects/campaign \
+      --from-text campaign.txt
+
+UI menyediakan kolom **URL campaign Clippo**, textarea **HTML/teks halaman**
+(fallback login-gated), dan tombol **Impor dari Clippo**. Impor menulis
+`project.yaml`, `brief.txt`, dan `ringkasan-clippo.md`, lalu menjalankan
+validasi v2 otomatis. Tombol ini tidak menjalankan fetch dan tidak
+join/post/submit campaign. Tebakan peran bahan yang ambigu ditempatkan di
+`perlu_cek_manual` dan ditampilkan sebagai peringatan keras.
+
+Validasi menampilkan peringatan keras untuk nama/platform/durasi kosong,
+bahan wajib tanpa lokasi, produk wajib tanpa posisi/timing, caption bakar saat
+AI editing dilarang, keranjang kuning tanpa batas hari, hashtag yang tidak
+diisi, serta butir yang masih perlu cek manual. Field atau kode larangan yang
+tidak dikenal tetap dipertahankan dan dilaporkan sebagai peringatan.
+
+### Form manual campaign
+
+Buka UI dengan `python3 project_app.py`, lalu buka
+`http://127.0.0.1:7860` dan gunakan accordion **Form manual campaign —
+Deskripsi, Brief, Angle, Bahan**. Form terstruktur menampilkan bagian
+**Deskripsi**, **Panduan Campaign**, **Brief Campaign**, **Angle Konten**,
+**Sumber dan Bahan Video**, **Syarat Submit**, serta **Lanjutan (opsional)**.
+Isi field tanpa fetch atau unduhan. Hashtag/tag menerima pemisah baris,
+spasi, atau koma, menambahkan `#`/`@` bila belum ada, dan menghapus duplikat.
+Pada **Sumber dan Bahan Video**, gunakan dropdown berlabel manusia untuk
+peran, jenis link, dan cara pakai; centang **Wajib**, tekan **+ Tambah baris
+bahan** untuk baris baru, atau **Hapus baris** untuk menghapusnya. Isian
+utama per baris adalah label, peran, jenis link, URL/path, dan Wajib. Field
+cara pakai dan detail tambahan tersedia di **Detail bahan (opsional)**.
+
+Field produksi utama tampil di bagian atas. Bayaran, kualitas, alias,
+spark/QR, detail produk/brief/angle, dan perlu cek manual ditempatkan di
+**Lanjutan (opsional)** yang tertutup secara default; nilainya dari
+project.yaml yang dimuat tetap dipertahankan bila tidak diedit.
+
+Folder tujuan wajib diisi di dekat tombol form dan tersinkron dengan field
+**Folder project** di bagian atas. Klik **Buat Project dari Form** untuk
+menulis `project.yaml`, `brief.txt`, dan `ringkasan-clippo.md`; hasil validasi
+termasuk peringatan keras ditampilkan sebelum operator menjalankan fetch.
+
+Gunakan **Muat project.yaml ke form** untuk mengisi field dari project v2
+yang sudah ada. Setelah diedit, simpan ulang tanpa menghilangkan field lain
+yang tidak ditampilkan.
+
+Setara CLI:
+
+    python3 project.py form-template projects/campaign
+    python3 project.py save-form projects/campaign \
+      --json projects/campaign/form-campaign.json
+
 ### Ekspor potongan project tanpa reframe
 
 Setelah segmen dipilih dan disetujui, ekspor potongan terpisah:

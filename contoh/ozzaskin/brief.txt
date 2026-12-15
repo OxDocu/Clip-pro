@@ -1,0 +1,4 @@
+Durasi konten 30-60 detik.
+Produk wajib tampil di awal, maksimal masuk di detik 5.
+Hook wajib dalam 3 detik pertama.
+Do: tunjukkan tekstur produk.

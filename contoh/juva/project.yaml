@@ -1,0 +1,89 @@
+versi_skema: 2
+campaign:
+  nama: "Juva"
+  url: ""
+  platform: [tiktok]
+  bahasa: id
+  kategori: kesehatan
+  mulai: ""
+  berakhir: ""
+  bayaran:
+    jenis: per_video
+    nilai: ""
+    klaim_maks_views: null
+    sisa_budget_persen: null
+  durasi_detik:
+    min: 20
+    maks: 45
+  kualitas:
+    resolusi_min: "1080p"
+    rasio: "9:16"
+    subtitle: true
+    watermark_logo: false
+  ai_editing: dilarang
+  keranjang_kuning: false
+  keranjang_kuning_min_hari: null
+  cta: "Beli di keranjang kuning"
+  spark_code: ""
+  qr_wajib: false
+produk:
+  nama: "Juva"
+  alias: []
+  link: ""
+  wajib_tampil: true
+  wajib_dibahas: true
+  posisi: akhir
+  masuk_maks_detik: 35
+  durasi_min_detik: 5
+  durasi_maks_detik: 10
+  hard_selling: bebas
+hook:
+  maks_detik: 5
+  wajib_persis: ""
+  alternatif: []
+  sumber: ""
+bahan:
+  - id: "J01"
+    nama: "Footage cerita"
+    peran: footage_wajib
+    jenis: drive_folder
+    url: ""
+    path: ""
+    wajib: true
+    gabung: false
+    cara_pakai: aset_utuh
+  - id: "J02"
+    nama: "Video utama"
+    peran: isi
+    jenis: youtube
+    url: ""
+    path: ""
+    wajib: true
+    gabung: true
+    cara_pakai: transkrip_dan_pilih_segmen
+aturan:
+  wajib: []
+  momen_wajib: ["Pengalaman penggunaan"]
+  larangan:
+    - kode: klaim_tanpa_bukti
+      teks: "Dilarang klaim tanpa bukti"
+      aksi: larangan
+  do: []
+  dont: []
+posting:
+  hashtags: []
+  tags: []
+  caption_wajib: ""
+syarat_submit:
+  min_followers: null
+  min_views: null
+  min_like_rate_persen: null
+  retensi_hari: null
+checklist: []
+perlu_cek_manual: []
+brief:
+  file: brief.txt
+  teks: ""
+  url: ""
+render:
+  caption: false

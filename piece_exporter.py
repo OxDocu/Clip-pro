@@ -9,7 +9,10 @@ import time
 from pathlib import Path
 
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".webm", ".avi"}
-PERAN_Dikenal = ("hook", "isi", "cta", "b-roll", "testimoni", "lainnya")
+PERAN_Dikenal = (
+    "hook", "isi", "cta", "b-roll", "testimoni", "produk-akhir",
+    "footage-wajib", "poster", "logo", "qr", "surat-izin", "umum",
+)
 
 
 def _peran(folder: Path, segmen: dict) -> str:
@@ -35,11 +38,20 @@ def _peran(folder: Path, segmen: dict) -> str:
         import project_manifest
         m = project_manifest.muat_manifest(folder / "project.yaml")
         nama_sumber = []
-        for sumber in m.sumber:
-            nama_sumber.append(str(sumber.nama or "").lower())
-        for aset in m.aset:
-            if isinstance(aset, dict):
-                nama_sumber.append(str(aset.get("nama") or "").lower())
+        for bahan in m.bahan:
+            nama_sumber.append(str(bahan.nama or "").lower())
+            sumber_teks = " ".join([
+                str(segmen.get("file") or "").lower(),
+                str(segmen.get("sumber") or "").lower(),
+            ])
+            if bahan.nama and bahan.nama.lower() in sumber_teks:
+                nilai = str(bahan.peran).lower().replace("_", "-").replace(" ", "-")
+                if nilai in PERAN_Dikenal:
+                    return nilai
+                if "produk" in nilai:
+                    return "produk-akhir"
+                if "footage" in nilai:
+                    return "footage-wajib"
     except Exception:
         nama_sumber = []
 
