@@ -16,6 +16,51 @@ PERAN_Dikenal = (
 
 
 def _peran(folder: Path, segmen: dict) -> str:
+    sumber_teks = " ".join([
+        str(segmen.get("file") or "").strip(),
+        str(segmen.get("sumber") or "").strip(),
+        str(segmen.get("path") or "").strip(),
+    ])
+
+    def cocok_nama(nama, sumber):
+        def normalisasi(teks):
+            teks = str(teks).strip()
+            if "://" not in teks:
+                stem = Path(teks).stem if Path(teks).suffix.lower() in VIDEO_EXTS else teks
+            else:
+                stem = teks
+            stem = stem.split("__", 1)[0]
+            return "".join(ch for ch in stem.lower() if ch.isalnum())
+
+        nama_norm = normalisasi(nama)
+        sumber_norm = normalisasi(sumber)
+        if not nama_norm or not sumber_norm:
+            return False
+        return nama_norm in sumber_norm or sumber_norm in nama_norm
+
+    # Peran sumber adalah sumber kebenaran; nama bisa berasal dari prefix
+    # fetch Drive/Zodia/YouTube, jadi cocokkan nama/basename secara longgar.
+    try:
+        import project_manifest
+        m = project_manifest.muat_manifest(folder / "project.yaml")
+        for bahan in m.bahan:
+            kandidat_nama = [str(bahan.nama or "").strip()]
+            if getattr(bahan, "nama", None):
+                kandidat_nama.append(Path(str(bahan.nama)).name)
+            for nama in kandidat_nama:
+                if nama and cocok_nama(nama, sumber_teks):
+                    nilai = str(bahan.peran or "").lower().replace("_", "-").replace(" ", "-")
+                    if nilai in PERAN_Dikenal:
+                        return nilai
+                    if "produk" in nilai:
+                        return "produk-akhir"
+                    if "footage" in nilai:
+                        return "footage-wajib"
+                    if "hook" in nilai:
+                        return "hook"
+    except Exception:
+        pass
+
     for kunci in ("peran", "role", "jenis"):
         nilai = str(segmen.get(kunci) or "").strip().lower()
         if nilai:
@@ -32,31 +77,9 @@ def _peran(folder: Path, segmen: dict) -> str:
                 return "cta"
             if "isi" in nilai or "konten" in nilai:
                 return "isi"
-            return "lainnya"
 
-    try:
-        import project_manifest
-        m = project_manifest.muat_manifest(folder / "project.yaml")
-        nama_sumber = []
-        for bahan in m.bahan:
-            nama_sumber.append(str(bahan.nama or "").lower())
-            sumber_teks = " ".join([
-                str(segmen.get("file") or "").lower(),
-                str(segmen.get("sumber") or "").lower(),
-            ])
-            if bahan.nama and bahan.nama.lower() in sumber_teks:
-                nilai = str(bahan.peran).lower().replace("_", "-").replace(" ", "-")
-                if nilai in PERAN_Dikenal:
-                    return nilai
-                if "produk" in nilai:
-                    return "produk-akhir"
-                if "footage" in nilai:
-                    return "footage-wajib"
-    except Exception:
-        nama_sumber = []
-
-    sumber = str(segmen.get("file") or segmen.get("sumber") or "").lower()
-    teks = " ".join(nama_sumber + [sumber])
+    sumber = sumber_teks.lower()
+    teks = sumber
     if "b-roll" in teks or "broll" in teks or "footage" in teks:
         return "b-roll"
     if "testimoni" in teks or "testimonial" in teks:
