@@ -1799,6 +1799,11 @@ def build_ui():
                     value="bebas",
                 )
                 with gr.Row():
+                    form_produk_durasi_min = gr.Number(
+                        label="Durasi produk min (detik)", precision=0)
+                    form_produk_durasi_maks = gr.Number(
+                        label="Durasi produk maks (detik)", precision=0)
+                with gr.Row():
                     form_produk_masuk = gr.Number(
                         label="Produk masuk maks detik", precision=0)
                 form_hard_selling = gr.Radio(
@@ -1965,11 +1970,6 @@ def build_ui():
                 with gr.Accordion("Produk", open=False):
                     form_produk_alias = gr.Textbox(
                         label="Alias produk (satu per baris)", lines=3)
-                    with gr.Row():
-                        form_produk_durasi_min = gr.Number(
-                            label="Durasi akhir min detik", precision=0)
-                        form_produk_durasi_maks = gr.Number(
-                            label="Durasi akhir maks detik", precision=0)
                     with gr.Row():
                         form_produk_wajib_tampil = gr.Checkbox(
                             label="Produk wajib tampil")
