@@ -65,7 +65,7 @@ class TestManualCampaignForm(unittest.TestCase):
             "min_views": "1.000.000 views",
             "min_like_rate_persen": "0,5%",
             "retensi_hari": 30,
-            "perlu_cek_manual": ["Cek skor like rate"],
+            "perlu_cek_manual": [],
             "teks_brief": "Tampilkan produk di akhir.",
         }
         result = project_app.buat_project_dari_form(self.folder, form)
@@ -90,7 +90,7 @@ class TestManualCampaignForm(unittest.TestCase):
             self.folder / "project.yaml")
         warnings = project_manifest.validasi_manifest(
             manifest, data)
-        self.assertIsInstance(warnings, list)
+        self.assertEqual(warnings, [])
 
     def test_load_edit_save_preserves_other_fields(self):
         self.folder.mkdir(parents=True)
@@ -133,9 +133,9 @@ class TestManualCampaignForm(unittest.TestCase):
 
     def test_dataframe_rows_map_into_bahan_form_data(self):
         rows = [[
-            "Footage Ozzaskin", "footage_wajib", "zodia_folder",
-            "https://zodia.example/s/1", "", "ya",
-            "transkrip_dan_pilih_segmen", "campaign", "Pemakaian",
+            "Footage Ozzaskin", "Footage wajib", "Folder Zodia",
+            "https://zodia.example/s/1", True,
+            "Transkrip dan pilih segmen", "campaign", "Pemakaian",
             "Kulit nyaman", "Jangan diedit",
         ]]
         bahan = project_app._baris_bahan_ui(rows)
@@ -154,7 +154,99 @@ class TestManualCampaignForm(unittest.TestCase):
         self.assertEqual(item["peran"], "footage_wajib")
         self.assertEqual(item["jenis"], "zodia_folder")
         self.assertTrue(item["wajib"])
+        self.assertEqual(item["cara_pakai"], "transkrip_dan_pilih_segmen")
         self.assertEqual(item["key_message"], "Kulit nyaman")
+        self.assertEqual(item["catatan"], "Jangan diedit")
+
+    def test_hashtags_and_tags_split_dedupe_and_keep_prefixes(self):
+        data = project_app.bangun_project_dari_form({
+            "nama_campaign": "Campaign Sosial",
+            "platform": ["tiktok"],
+            "hashtags": "#Ozzaskin #Sunscreen, #ozzaskin\nSkincare",
+            "tags": "@creator1 @creator2, creator1\n@creator3",
+        })
+
+        self.assertEqual(
+            data["posting"]["hashtags"],
+            ["#Ozzaskin", "#Sunscreen", "#Skincare"],
+        )
+        self.assertEqual(
+            data["posting"]["tags"],
+            ["@creator1", "@creator2", "@creator3"],
+        )
+
+    def test_structured_components_save_materials_and_normalized_tags(self):
+        prefix = [
+            str(self.folder), "Ozzaskin", "https://clippo.test/campaign",
+            "Ozzaskin", "kecantikan", ["tiktok", "instagram"], "id",
+            "2026-12-20", "cpm", "Rp1.000.000", "1.000.000 views",
+            "0,5%", "Sunscreen", "Ozzaskin\nSunscreen", "akhir", 30, 10,
+            20, "dilarang", True, True, False, None, "Belanja sekarang",
+            "", False, "1080p", "9:16", True, False, "dilarang", 30, 60,
+            "Kulit nyaman", "Alternatif 1\nAlternatif 2", "Tampilkan produk",
+            "Jangan overclaim", ["overclaim"], "Brief lengkap",
+            "Momen 1\nMomen 2", "Cerita pemakaian", "Kulit nyaman",
+            "Ibu muda", "#Ozzaskin #Sunscreen, #ozzaskin",
+            "@creator1 @creator2",
+        ]
+        self.assertEqual(len(prefix), 45)
+        row = [
+            "Footage wajib", "Footage wajib", "Folder Zodia",
+            "https://zodia.example/s/1", True,
+            "Transkrip dan pilih segmen", "campaign", "Pemakaian",
+            "Gunakan produk dengan benar", "Untuk dialog terakhir",
+        ]
+        args = (
+            prefix
+            + row
+            + [""] * (
+                project_app.MAX_BAHAN_FORM
+                * project_app.KOLOM_BAHAN_FORM - len(row)
+            )
+            + [10000, "1.000.000 views", "0,5%", 30, "",
+               {"0": {
+                   "id": "B77",
+                   "subfolder": ["nested"],
+                   "field_kustom": "tetap",
+               }}]
+        )
+        status, _ = project_app.simpan_form_terstruktur_components(*args)
+        data = yaml.safe_load(
+            (self.folder / "project.yaml").read_text(encoding="utf-8"))
+        manifest = project_manifest.muat_manifest(
+            self.folder / "project.yaml")
+
+        self.assertIn("Validasi otomatis: 0 peringatan keras.", status)
+        self.assertEqual(data["posting"]["hashtags"],
+                         ["#Ozzaskin", "#Sunscreen"])
+        self.assertEqual(data["posting"]["tags"],
+                         ["@creator1", "@creator2"])
+        self.assertEqual(data["bahan"][0]["peran"], "footage_wajib")
+        self.assertEqual(data["bahan"][0]["jenis"], "zodia_folder")
+        self.assertEqual(data["bahan"][0]["id"], "B77")
+        self.assertEqual(data["bahan"][0]["subfolder"], ["nested"])
+        self.assertEqual(data["bahan"][0]["field_kustom"], "tetap")
+        self.assertEqual(
+            data["bahan"][0]["key_message"],
+            "Gunakan produk dengan benar",
+        )
+        self.assertEqual(data["bahan"][0]["catatan"], "Untuk dialog terakhir")
+        self.assertEqual(
+            project_manifest.validasi_manifest(manifest, data), [],
+        )
+
+    def test_add_and_remove_material_rows(self):
+        added = project_app.tambah_baris_bahan([0], {})
+        self.assertEqual(added[0], [0, 1])
+        self.assertEqual(added[2], "Baris bahan 2 ditambahkan.")
+        self.assertTrue(added[4]["visible"])
+
+        removed = project_app.hapus_baris_bahan(
+            0, [0, 1], {},
+        )
+        self.assertEqual(removed[0], [1])
+        self.assertEqual(removed[3]["value"], "")
+        self.assertFalse(removed[-1]["visible"])
 
     def test_structured_load_fills_all_visible_fields(self):
         self.folder.mkdir(parents=True)
@@ -190,7 +282,8 @@ class TestManualCampaignForm(unittest.TestCase):
                        "jenis": "lokal", "url": "", "path": "/tmp/hook.mp4",
                        "wajib": True, "cara_pakai": "aset_utuh",
                        "angle": "Hook", "key_message": "Nyaman",
-                       "catatan": "Utama"}],
+                       "catatan": "Utama", "subfolder": ["nested"],
+                       "field_kustom": "tetap"}],
             "aturan": {"momen_wajib": ["Momen 1"], "do": ["Do"],
                        "dont": ["Dont"], "larangan": [],
                        "angle": "Pemakaian", "key_message": "Nyaman",
@@ -216,6 +309,30 @@ class TestManualCampaignForm(unittest.TestCase):
         self.assertEqual(form["momen_wajib"], ["Momen 1"])
         self.assertEqual(form["_aturan_lanjutan"]["angle"], "Pemakaian")
         self.assertEqual(form["bahan"][0]["path"], "/tmp/hook.mp4")
+        loaded = project_app.muat_project_terstruktur(self.folder)
+        self.assertEqual(len(loaded), 272)
+        self.assertEqual(loaded[1], [0])
+        self.assertEqual(loaded[3], "Ozzaskin")
+        self.assertEqual(loaded[47], "Hook")
+        self.assertEqual(loaded[48], "Hook")
+        self.assertEqual(loaded[49], "File lokal")
+        self.assertEqual(loaded[50], "/tmp/hook.mp4")
+        self.assertTrue(loaded[-20]["visible"])
+        save_args = [
+            str(self.folder),
+            *loaded[3:47],
+            *loaded[47:247],
+            *loaded[247:252],
+            loaded[2],
+        ]
+        save_args[1] = "Ozzaskin edit"
+        project_app.simpan_form_terstruktur_components(*save_args)
+        saved = yaml.safe_load(
+            (self.folder / "project.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(saved["nama"], "Ozzaskin edit")
+        self.assertEqual(saved["bahan"][0]["subfolder"], ["nested"])
+        self.assertEqual(saved["bahan"][0]["field_kustom"], "tetap")
+        self.assertEqual(saved["bahan"][0]["key_message"], "Nyaman")
 
     def test_validator_catches_required_material_without_location(self):
         form = {

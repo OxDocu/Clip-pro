@@ -172,6 +172,57 @@ _CARA_PAKAI_FORM = [
     "transkrip_dan_pilih_segmen", "aset_utuh", "pilih_satu",
     "dokumen", "abaikan",
 ]
+_PERAN_LABEL = {
+    "hook": "Hook",
+    "isi": "Isi utama",
+    "cta": "Ajakan / CTA",
+    "b_roll": "B-roll",
+    "testimoni": "Testimoni",
+    "produk_akhir": "Produk akhir",
+    "footage_wajib": "Footage wajib",
+    "poster": "Poster",
+    "logo": "Logo",
+    "qr": "QR",
+    "brief": "Brief",
+    "surat_izin": "Surat izin",
+    "umum": "Umum",
+}
+_JENIS_LABEL = {
+    "zodia_folder": "Folder Zodia",
+    "zodia_file": "File Zodia",
+    "drive_folder": "Folder Google Drive",
+    "drive_file": "File Google Drive",
+    "youtube": "YouTube",
+    "tiktok": "TikTok",
+    "instagram": "Instagram",
+    "google_doc": "Google Docs",
+    "google_sheet": "Google Sheets",
+    "file_langsung": "Link file langsung",
+    "lokal": "File lokal",
+}
+_CARA_LABEL = {
+    "transkrip_dan_pilih_segmen": "Transkrip dan pilih segmen",
+    "aset_utuh": "Gunakan aset utuh",
+    "pilih_satu": "Pilih satu",
+    "dokumen": "Dokumen referensi",
+    "abaikan": "Abaikan",
+}
+
+
+def _choice_code(value, labels):
+    value = str(value or "").strip()
+    if value.casefold().startswith("pilih "):
+        return ""
+    if value in labels:
+        return value
+    for code, label in labels.items():
+        if value.casefold() == label.casefold():
+            return code
+    return value
+
+
+MAX_BAHAN_FORM = 20
+KOLOM_BAHAN_FORM = 10
 
 
 def _ambil_form(form, *keys, default=None):
@@ -189,6 +240,27 @@ def _baris_form(value):
     if isinstance(value, (list, tuple)):
         return [str(item).strip() for item in value if str(item).strip()]
     return [line.strip() for line in str(value).splitlines() if line.strip()]
+
+
+def _social_items(value, prefix):
+    if value is None:
+        return []
+    raw_items = value if isinstance(value, (list, tuple)) else re.split(
+        r"[\s,;]+", str(value).strip(),
+    )
+    hasil = []
+    seen = set()
+    for raw in raw_items:
+        token = str(raw).strip().rstrip(".,;")
+        if not token:
+            continue
+        if not token.startswith(prefix):
+            token = prefix + token.lstrip("#@")
+        key = token.casefold()
+        if key not in seen:
+            seen.add(key)
+            hasil.append(token)
+    return hasil
 
 
 def _angka_form(value, desimal=False):
@@ -416,12 +488,12 @@ def bangun_project_dari_form(form, existing=None):
     })
 
     posting = copy.deepcopy(data.get("posting") or {})
-    hashtags = _baris_form(_ambil_form(
+    hashtags = _social_items(_ambil_form(
         form, "hashtags", "hashtag_wajib", default=posting.get("hashtags", []),
-    ))
-    tags = _baris_form(_ambil_form(
+    ), "#")
+    tags = _social_items(_ambil_form(
         form, "tags", "tag_wajib", default=posting.get("tags", []),
-    ))
+    ), "@")
     posting.update({
         "hashtags": hashtags,
         "tags": tags,
@@ -471,6 +543,7 @@ def bangun_project_dari_form(form, existing=None):
             else:
                 wajib = bool(item.get("wajib", False))
             bahan.append({
+                **copy.deepcopy(item),
                 "id": str(item.get("id") or f"B{index:02d}"),
                 "nama": str(item.get("nama") or item.get("nama_label") or "").strip(),
                 "peran": str(item.get("peran") or "umum").strip(),
@@ -616,9 +689,10 @@ def muat_project_ke_form(folder):
 
 
 def buat_project_dari_form(folder, form, existing=None):
-    folder = Path(str(folder or "").strip())
-    if not folder:
+    folder_text = str(folder or "").strip()
+    if not folder_text:
         raise ValueError("Folder project wajib diisi")
+    folder = Path(folder_text)
     if existing is None and (folder / "project.yaml").exists():
         existing = yaml.safe_load(
             (folder / "project.yaml").read_text(encoding="utf-8"),
@@ -687,26 +761,114 @@ def _ringkasan_project_manual(data):
     return "\n".join(lines) + "\n"
 
 
-def _baris_bahan_ui(rows):
+def _baris_bahan_ui(rows, original_by_slot=None):
     bahan = []
-    for row in rows or []:
+    original_by_slot = original_by_slot or {}
+    for slot, row in enumerate(rows or []):
         if not isinstance(row, (list, tuple)):
             continue
-        values = list(row) + [""] * 10
-        bahan.append({
-            "nama": str(values[0] or "").strip(),
-            "peran": str(values[1] or "").strip(),
-            "jenis": str(values[2] or "").strip(),
-            "url": str(values[3] or "").strip(),
-            "path": str(values[4] or "").strip(),
-            "wajib": str(values[5]).strip().lower() in {"ya", "true", "1", "yes"},
-            "cara_pakai": str(values[6] or "").strip(),
-            "kelompok": str(values[7] or "").strip(),
-            "angle": str(values[8] or "").strip(),
-            "key_message": str(values[9] or "").strip(),
-            "catatan": str(values[10] or "").strip(),
+        values = list(row) + [""] * KOLOM_BAHAN_FORM
+        lokasi = str(values[3] or "").strip()
+        if "\n" in lokasi:
+            url, path = lokasi.split("\n", 1)
+            url, path = url.strip(), path.strip()
+        elif lokasi.lower().startswith(("http://", "https://")):
+            url, path = lokasi, ""
+        else:
+            url, path = "", lokasi
+        wajib = values[4]
+        if isinstance(wajib, str):
+            wajib = wajib.strip().casefold() in {"ya", "yes", "true", "1"}
+        peran = _choice_code(values[1], _PERAN_LABEL)
+        jenis = _choice_code(values[2], _JENIS_LABEL)
+        cara_pakai = _choice_code(values[5], _CARA_LABEL)
+        nama = str(values[0] or "").strip()
+        if not any((nama, peran, jenis, url, path, wajib, cara_pakai,
+                    values[6], values[7], values[8], values[9])):
+            continue
+        item = copy.deepcopy(
+            original_by_slot.get(str(slot))
+            or original_by_slot.get(slot)
+            or {},
+        )
+        item.update({
+            "nama": nama,
+            "peran": peran,
+            "jenis": jenis,
+            "url": url,
+            "path": path,
+            "wajib": bool(wajib),
+            "cara_pakai": cara_pakai,
+            "kelompok": str(values[6] or "").strip(),
+            "angle": str(values[7] or "").strip(),
+            "key_message": str(values[8] or "").strip(),
+            "catatan": str(values[9] or "").strip(),
         })
+        bahan.append(item)
     return bahan
+
+
+def tambah_baris_bahan(active_slots, original_by_slot):
+    active = set(active_slots or [])
+    free = next(
+        (index for index in range(MAX_BAHAN_FORM) if index not in active),
+        None,
+    )
+    if free is None:
+        return (
+            sorted(active),
+            original_by_slot or {},
+            f"Batas {MAX_BAHAN_FORM} baris bahan tercapai.",
+            *[gr.update(visible=index in active)
+              for index in range(MAX_BAHAN_FORM)],
+        )
+    active.add(free)
+    return (
+        sorted(active),
+        original_by_slot or {},
+        f"Baris bahan {len(active)} ditambahkan.",
+        *[gr.update(visible=index in active)
+          for index in range(MAX_BAHAN_FORM)],
+    )
+
+
+def hapus_baris_bahan(index, active_slots, original_by_slot):
+    active = set(active_slots or [])
+    active.discard(index)
+    original_by_slot = dict(original_by_slot or {})
+    original_by_slot.pop(str(index), None)
+    original_by_slot.pop(index, None)
+    return (
+        sorted(active),
+        original_by_slot,
+        f"Baris bahan dihapus. Sisa {len(active)}.",
+        gr.update(value=""),
+        gr.update(value="Pilih peran"),
+        gr.update(value="Pilih jenis link"),
+        gr.update(value=""),
+        gr.update(value=False),
+        gr.update(value="Pilih cara pakai"),
+        gr.update(value=""),
+        gr.update(value=""),
+        gr.update(value=""),
+        gr.update(visible=False),
+    )
+
+
+def simpan_form_terstruktur_components(*values):
+    prefix_size = 45
+    rows_size = MAX_BAHAN_FORM * KOLOM_BAHAN_FORM
+    rows = [
+        list(values[start:start + KOLOM_BAHAN_FORM])
+        for start in range(prefix_size, prefix_size + rows_size,
+                           KOLOM_BAHAN_FORM)
+    ]
+    rows = [row for row in rows if any(value not in (None, "") for value in row)]
+    return kumpulkan_form_terstruktur(
+        *values[:prefix_size],
+        rows,
+        *values[prefix_size + rows_size:],
+    )
 
 
 def kumpulkan_form_terstruktur(
@@ -721,7 +883,8 @@ def kumpulkan_form_terstruktur(
         dont_items, larangan, teks_brief,
         momen_wajib, angle_konten, key_message, persona_catatan,
         hashtags, tags, bahan_rows, min_followers, min_views,
-        like_rate, retensi_hari, perlu_cek_manual):
+        like_rate, retensi_hari, perlu_cek_manual,
+        original_bahan_by_slot=None):
     form = {
         "nama_campaign": nama_campaign,
         "url_clippo": url_clippo,
@@ -768,7 +931,9 @@ def kumpulkan_form_terstruktur(
         "persona_catatan": persona_catatan,
         "hashtags": hashtags,
         "tags": tags,
-        "bahan": _baris_bahan_ui(bahan_rows),
+        "bahan": _baris_bahan_ui(
+            bahan_rows, original_bahan_by_slot,
+        ),
         "min_followers": min_followers,
         "min_views": min_views,
         "min_like_rate_persen": like_rate,
@@ -805,18 +970,38 @@ def kumpulkan_form_terstruktur(
 def muat_project_terstruktur(folder):
     try:
         form = muat_project_ke_form(folder)
+        if len(form["bahan"]) > MAX_BAHAN_FORM:
+            raise ValueError(
+                f"Project memiliki {len(form['bahan'])} baris bahan; "
+                f"form mendukung maksimum {MAX_BAHAN_FORM}. Tidak ada file yang diubah."
+            )
         aturan = form.get("_aturan_lanjutan") or {}
         rows = []
         for item in form["bahan"]:
+            lokasi = "\n".join(
+                value for value in (item.get("url"), item.get("path"))
+                if value
+            )
             rows.append([
-                item.get("nama") or "", item.get("peran") or "",
-                item.get("jenis") or "", item.get("url") or "",
-                item.get("path") or "",
-                "ya" if item.get("wajib") else "tidak",
-                item.get("cara_pakai") or "aset_utuh",
-                item.get("kelompok") or "", item.get("angle") or "",
-                item.get("key_message") or "", item.get("catatan") or "",
+                item.get("nama") or "",
+                _PERAN_LABEL.get(item.get("peran"), item.get("peran") or ""),
+                _JENIS_LABEL.get(item.get("jenis"), item.get("jenis") or ""),
+                lokasi,
+                bool(item.get("wajib")),
+                _CARA_LABEL.get(
+                    item.get("cara_pakai"),
+                    item.get("cara_pakai") or "",
+                ),
+                item.get("kelompok") or "",
+                item.get("angle") or "",
+                item.get("key_message") or "",
+                item.get("catatan") or "",
             ])
+        rows.extend([[""] * KOLOM_BAHAN_FORM] * (MAX_BAHAN_FORM - len(rows)))
+        original_by_slot = {
+            str(index): copy.deepcopy(item)
+            for index, item in enumerate(form["bahan"])
+        }
         campaign_brand = ""
         try:
             data = yaml.safe_load(
@@ -825,14 +1010,13 @@ def muat_project_terstruktur(folder):
             campaign_brand = str((data.get("campaign") or {}).get("brand") or "")
         except (OSError, yaml.YAMLError):
             pass
-        return (
-            f"Form dimuat dari project: {folder}",
+        static_values = [
             form["nama_campaign"], form["url_clippo"], campaign_brand,
             form["brand_kategori"], form["platform"], form["bahasa"],
             form["tanggal_mulai"], form["bayaran_jenis"],
             form["bayaran_nilai"], form["klaim_maks_views"],
             form["sisa_budget_persen"], form["produk_nama"],
-            form["produk_alias"], form["posisi_produk"],
+            "\n".join(form["produk_alias"]), form["posisi_produk"],
             form["produk_masuk_maks_detik"], form["produk_durasi_min"],
             form["produk_durasi_maks"], form["hard_selling"],
             form["produk_wajib_tampil"], form["produk_wajib_dibahas"],
@@ -842,16 +1026,33 @@ def muat_project_terstruktur(folder):
             form.get("qr_wajib", False), form["resolusi_min"],
             form["rasio"], form["subtitle"], form["watermark_logo"],
             form["ai_editing"], form["durasi_min"], form["durasi_maks"],
-            form["hook_wajib_persis"], form["hook_alternatif"], form["do"],
-            form["dont"], form["larangan_kode"], form["teks_brief"],
-            form["momen_wajib"], aturan.get("angle", ""),
+            form["hook_wajib_persis"], "\n".join(form["hook_alternatif"]),
+            "\n".join(form["do"]), "\n".join(form["dont"]),
+            form["larangan_kode"], form["teks_brief"],
+            "\n".join(form["momen_wajib"]), aturan.get("angle", ""),
             aturan.get("key_message", ""), aturan.get("persona_catatan", ""),
-            form["hashtags"], form["tags"], rows, form["min_followers"],
-            form["min_views"], form["min_like_rate_persen"],
-            form["retensi_hari"], form["perlu_cek_manual"],
+            "\n".join(form["hashtags"]), "\n".join(form["tags"]),
+        ]
+        trailing_values = [
+            form["min_followers"], form["min_views"],
+            form["min_like_rate_persen"], form["retensi_hari"],
+            "\n".join(form["perlu_cek_manual"]),
+        ]
+        flat_rows = [value for row in rows for value in row]
+        return (
+            f"Form dimuat dari project: {folder}",
+            list(range(len(form["bahan"]))),
+            original_by_slot,
+            *static_values, *flat_rows, *trailing_values,
+            *[gr.update(visible=index < len(form["bahan"]))
+              for index in range(MAX_BAHAN_FORM)],
         )
     except (OSError, ValueError, yaml.YAMLError, KeyError) as exc:
-        return (f"Gagal memuat form: {exc}",) + (None,) * 48
+        output_count = (
+            2 + 44 + MAX_BAHAN_FORM * KOLOM_BAHAN_FORM + 5
+            + MAX_BAHAN_FORM
+        )
+        return (f"Gagal memuat form: {exc}",) + (None,) * output_count
 
 
 def muat_project_ke_form_ui(folder):
@@ -1121,11 +1322,14 @@ def pilih_folder():
         path = filedialog.askdirectory(title="Pilih folder project")
         root.destroy()
     except Exception as e:  # tkinter tidak tersedia di mesin ini
-        return gr.skip(), (f"Pemilih folder tidak bisa dibuka ({e}). "
-                           "Ketik path foldernya manual aja.")
+        return (gr.skip(),
+                f"Pemilih folder tidak bisa dibuka ({e}). "
+                "Ketik path foldernya manual aja.",
+                gr.skip())
     if not path:
-        return gr.skip(), gr.skip()
-    return path.replace("/", "\\"), f"Folder dipilih: {path}"
+        return gr.skip(), gr.skip(), gr.skip()
+    normalized = path.replace("/", "\\")
+    return normalized, f"Folder dipilih: {path}", normalized
 
 
 def _isi_upload(berkas):
@@ -1581,9 +1785,6 @@ def build_ui():
                 with gr.Row():
                     form_nama = gr.Textbox(label="Nama campaign")
                     form_url = gr.Textbox(label="URL Clippo")
-                with gr.Row():
-                    form_brand = gr.Textbox(label="Brand")
-                    form_kategori = gr.Textbox(label="Kategori")
                 form_platform = gr.CheckboxGroup(
                     label="Platform",
                     choices=["tiktok", "instagram", "facebook",
@@ -1591,21 +1792,7 @@ def build_ui():
                     value=["tiktok"],
                 )
                 with gr.Row():
-                    form_bahasa = gr.Textbox(label="Bahasa", value="id")
-                    form_tanggal = gr.Textbox(label="Tanggal mulai")
-                with gr.Row():
-                    form_bayar_jenis = gr.Dropdown(
-                        label="Jenis bayaran",
-                        choices=["", "cpm", "per_video"],
-                        value="",
-                    )
-                    form_bayar_nilai = gr.Textbox(label="Nilai bayaran")
-                    form_klaim = gr.Textbox(label="Klaim maks views")
-                    form_budget = gr.Textbox(label="Sisa budget (%)")
-                with gr.Row():
                     form_produk_nama = gr.Textbox(label="Nama produk")
-                    form_produk_alias = gr.Textbox(
-                        label="Alias produk (satu per baris)", lines=3)
                 form_produk_posisi = gr.Radio(
                     label="Posisi produk",
                     choices=["awal", "akhir", "bebas"],
@@ -1614,34 +1801,13 @@ def build_ui():
                 with gr.Row():
                     form_produk_masuk = gr.Number(
                         label="Produk masuk maks detik", precision=0)
-                    form_produk_durasi_min = gr.Number(
-                        label="Durasi akhir min detik", precision=0)
-                    form_produk_durasi_maks = gr.Number(
-                        label="Durasi akhir maks detik", precision=0)
                 form_hard_selling = gr.Radio(
                     label="Hard selling",
                     choices=["wajib", "dilarang", "bebas"],
                     value="bebas",
                 )
                 with gr.Row():
-                    form_produk_wajib_tampil = gr.Checkbox(
-                        label="Produk wajib tampil")
-                    form_produk_wajib_bahas = gr.Checkbox(
-                        label="Produk wajib dibahas")
-                with gr.Row():
                     form_keranjang = gr.Checkbox(label="Keranjang kuning")
-                    form_keranjang_min = gr.Number(
-                        label="Keranjang kuning min hari", precision=0)
-                with gr.Row():
-                    form_cta = gr.Textbox(label="CTA")
-                    form_spark = gr.Textbox(label="Spark code")
-                with gr.Row():
-                    form_qr = gr.Checkbox(label="QR wajib")
-                    form_resolusi = gr.Textbox(label="Resolusi minimum")
-                    form_rasio = gr.Textbox(label="Rasio")
-                with gr.Row():
-                    form_subtitle = gr.Checkbox(label="Subtitle")
-                    form_watermark = gr.Checkbox(label="Watermark logo")
                 form_ai_editing = gr.Radio(
                     label="AI editing",
                     choices=["dilarang", "boleh"],
@@ -1672,38 +1838,88 @@ def build_ui():
                     label="Larangan berkode",
                     choices=sorted(project_manifest.KODE_LARANGAN_Dikenal),
                 )
-                form_brief_teks = gr.Textbox(
-                    label="Teks brief bebas", lines=10)
 
             with gr.Accordion("Angle Konten", open=True):
                 form_momen = gr.Textbox(
                     label="Momen wajib (satu per baris)", lines=7)
-                with gr.Row():
-                    form_angle = gr.Textbox(
-                        label="Angle/key message", lines=4)
-                    form_key_message = gr.Textbox(
-                        label="Key message angle", lines=4)
-                    form_persona = gr.Textbox(
-                        label="Persona/catatan angle", lines=4)
 
             with gr.Accordion("Sumber dan Bahan Video", open=True):
+                gr.Markdown(
+                    "Hashtag/tag dapat dipisahkan dengan baris baru, spasi, "
+                    "atau koma; tanda # dan @ akan dipertahankan. Contoh: "
+                    "`#Ozzaskin #Sunscreen, #Skincare`.")
                 with gr.Row():
                     form_hashtags = gr.Textbox(
-                        label="Hashtag wajib (satu per baris)", lines=4)
+                        label="Hashtag wajib (baris, spasi, atau koma)",
+                        lines=4,
+                        placeholder="#Ozzaskin #Skincare, #Sunscreen")
                     form_tags = gr.Textbox(
-                        label="Tag wajib (satu per baris)", lines=4)
-                form_bahan = gr.Dataframe(
-                    headers=[
-                        "Label", "Peran", "Jenis link", "URL", "Path",
-                        "Wajib", "Cara pakai", "Kelompok", "Angle",
-                        "Key message", "Catatan",
-                    ],
-                    datatype=["str"] * 11,
-                    type="array",
-                    interactive=True,
-                    row_count=(1, "dynamic"),
-                    label="Tabel bahan",
-                )
+                        label="Tag wajib (baris, spasi, atau koma)",
+                        lines=4,
+                        placeholder="@creator1 @creator2")
+                gr.Markdown(
+                    "Contoh bahan: **Footage produk | Footage wajib | "
+                    "Folder Zodia | https://...**. Setiap baris berisi label, "
+                    "peran, jenis link, URL/path, dan checkbox Wajib. Klik "
+                    "Tambah baris bahan untuk menambah bahan. Detail cara "
+                    "pakai dan catatan tersedia per baris.")
+                form_bahan_slots = gr.State([0])
+                form_bahan_original = gr.State({})
+                form_bahan_rows = []
+                form_bahan_row_containers = []
+                for row_index in range(MAX_BAHAN_FORM):
+                    with gr.Column(visible=(row_index == 0)) as row_container:
+                        with gr.Row():
+                            label = gr.Textbox(
+                                label="Label", scale=2,
+                                placeholder="Footage produk")
+                            peran = gr.Dropdown(
+                                label="Peran",
+                                choices=["Pilih peran", *list(_PERAN_LABEL.values())],
+                                value="Pilih peran",
+                                allow_custom_value=True,
+                            )
+                            jenis = gr.Dropdown(
+                                label="Jenis link",
+                                choices=["Pilih jenis link", *list(_JENIS_LABEL.values())],
+                                value="Pilih jenis link",
+                                allow_custom_value=True,
+                            )
+                            lokasi = gr.Textbox(
+                                label="URL/path", scale=2,
+                                placeholder="https://... atau /path/file")
+                            wajib = gr.Checkbox(label="Wajib")
+                            hapus = gr.Button("Hapus baris", size="sm")
+                        with gr.Accordion("Detail bahan (opsional)", open=False):
+                            with gr.Row():
+                                cara = gr.Dropdown(
+                                    label="Cara pakai",
+                                    choices=[
+                                        "Pilih cara pakai",
+                                        *list(_CARA_LABEL.values()),
+                                    ],
+                                    value="Pilih cara pakai",
+                                    allow_custom_value=True,
+                                )
+                                kelompok = gr.Textbox(label="Kelompok")
+                                angle_bahan = gr.Textbox(label="Angle")
+                            with gr.Row():
+                                key_message_bahan = gr.Textbox(
+                                    label="Key message")
+                                catatan = gr.Textbox(label="Catatan")
+                    form_bahan_rows.append({
+                        "container": row_container,
+                        "fields": [
+                            label, peran, jenis, lokasi, wajib, cara,
+                            kelompok, angle_bahan, key_message_bahan, catatan,
+                        ],
+                        "delete": hapus,
+                    })
+                with gr.Row():
+                    btn_tambah_bahan = gr.Button(
+                        "+ Tambah baris bahan", variant="secondary")
+                    form_bahan_status = gr.Textbox(
+                        label="Status baris bahan", interactive=False)
 
             with gr.Accordion("Syarat Submit", open=True):
                 with gr.Row():
@@ -1714,10 +1930,72 @@ def build_ui():
                     form_retensi = gr.Number(
                         label="Retensi hari", precision=0)
 
-            with gr.Accordion("Perlu Cek Manual", open=True):
+            with gr.Accordion("Lanjutan (opsional)", open=False):
+                gr.Markdown(
+                    "Field jarang dipakai tetap dapat diedit. Field yang "
+                    "tidak diubah dari project.yaml akan tetap dipertahankan.")
+                with gr.Accordion("Campaign", open=False):
+                    with gr.Row():
+                        form_brand = gr.Textbox(label="Brand")
+                        form_kategori = gr.Textbox(label="Kategori")
+                    with gr.Row():
+                        form_bahasa = gr.Textbox(label="Bahasa", value="id")
+                        form_tanggal = gr.Textbox(label="Tanggal mulai")
+                    with gr.Row():
+                        form_bayar_jenis = gr.Dropdown(
+                            label="Jenis bayaran",
+                            choices=["", "cpm", "per_video"],
+                            value="",
+                        )
+                        form_bayar_nilai = gr.Textbox(label="Nilai bayaran")
+                        form_klaim = gr.Textbox(label="Klaim maks views")
+                        form_budget = gr.Textbox(label="Sisa budget (%)")
+                    form_keranjang_min = gr.Number(
+                        label="Keranjang kuning min hari", precision=0)
+                    with gr.Row():
+                        form_cta = gr.Textbox(label="CTA")
+                        form_spark = gr.Textbox(label="Spark code")
+                    with gr.Row():
+                        form_qr = gr.Checkbox(label="QR wajib")
+                        form_resolusi = gr.Textbox(label="Resolusi minimum")
+                        form_rasio = gr.Textbox(label="Rasio")
+                    with gr.Row():
+                        form_subtitle = gr.Checkbox(label="Subtitle")
+                        form_watermark = gr.Checkbox(label="Watermark logo")
+                with gr.Accordion("Produk", open=False):
+                    form_produk_alias = gr.Textbox(
+                        label="Alias produk (satu per baris)", lines=3)
+                    with gr.Row():
+                        form_produk_durasi_min = gr.Number(
+                            label="Durasi akhir min detik", precision=0)
+                        form_produk_durasi_maks = gr.Number(
+                            label="Durasi akhir maks detik", precision=0)
+                    with gr.Row():
+                        form_produk_wajib_tampil = gr.Checkbox(
+                            label="Produk wajib tampil")
+                        form_produk_wajib_bahas = gr.Checkbox(
+                            label="Produk wajib dibahas")
+                with gr.Accordion("Brief dan angle", open=False):
+                    form_brief_teks = gr.Textbox(
+                        label="Teks brief bebas", lines=7)
+                    with gr.Row():
+                        form_angle = gr.Textbox(
+                            label="Angle/key message", lines=3)
+                        form_key_message = gr.Textbox(
+                            label="Key message angle", lines=3)
+                        form_persona = gr.Textbox(
+                            label="Persona/catatan angle", lines=3)
                 form_manual = gr.Textbox(
-                    label="Perlu cek manual (satu per baris)", lines=6)
+                    label="Perlu cek manual (satu per baris)", lines=4)
 
+            gr.Markdown(
+                "Pilih folder tujuan sebelum membuat project. Folder wajib "
+                "diisi; contoh `projects/ozzaskin`. Nilai ini tersinkron "
+                "dengan Folder project di bagian atas.")
+            form_folder = gr.Textbox(
+                label="Folder project tujuan (wajib)",
+                placeholder="projects/nama-campaign",
+            )
             with gr.Row():
                 btn_load_form = gr.Button("Muat project.yaml ke form")
                 btn_save_form = gr.Button(
@@ -1835,7 +2113,7 @@ def build_ui():
         laporan = gr.Textbox(label="Laporan kepatuhan / panduan edit",
                              lines=12)
 
-        btn_pilih.click(pilih_folder, [], [folder, status])
+        btn_pilih.click(pilih_folder, [], [folder, status, form_folder])
         btn_up_yaml.click(pakai_upload_yaml, [folder, up_yaml],
                           [status, yaml_box])
         btn_up_brief.click(pakai_upload_brief, [folder, up_brief],
@@ -1849,8 +2127,7 @@ def build_ui():
             [folder, nama, clippo_url, clippo_paste],
             [status, clippo_summary, yaml_box],
             queue=False)
-        form_load_outputs = [
-            form_summary,
+        form_static_components = [
             form_nama, form_url, form_brand, form_kategori,
             form_platform, form_bahasa, form_tanggal,
             form_bayar_jenis, form_bayar_nilai, form_klaim, form_budget,
@@ -1865,9 +2142,22 @@ def build_ui():
             form_hook_wajib, form_hook_alt, form_do, form_dont,
             form_larangan, form_brief_teks,
             form_momen, form_angle, form_key_message, form_persona,
-            form_hashtags, form_tags, form_bahan,
+            form_hashtags, form_tags,
+        ]
+        form_bahan_components = [
+            component
+            for row in form_bahan_rows
+            for component in row["fields"]
+        ]
+        form_trailing_components = [
             form_min_followers, form_min_views, form_like_rate,
             form_retensi, form_manual,
+        ]
+        form_load_outputs = [
+            form_summary, form_bahan_slots, form_bahan_original,
+            *form_static_components,
+            *form_bahan_components, *form_trailing_components,
+            *[row["container"] for row in form_bahan_rows],
         ]
         btn_load_form.click(
             muat_project_terstruktur,
@@ -1875,30 +2165,48 @@ def build_ui():
             form_load_outputs,
             queue=False)
         form_save_inputs = [
-            folder,
-            form_nama, form_url, form_brand, form_kategori,
-            form_platform, form_bahasa, form_tanggal,
-            form_bayar_jenis, form_bayar_nilai, form_klaim, form_budget,
-            form_produk_nama, form_produk_alias, form_produk_posisi,
-            form_produk_masuk, form_produk_durasi_min,
-            form_produk_durasi_maks, form_hard_selling,
-            form_produk_wajib_tampil, form_produk_wajib_bahas,
-            form_keranjang, form_keranjang_min, form_cta, form_spark,
-            form_qr, form_resolusi, form_rasio, form_subtitle,
-            form_watermark, form_ai_editing,
-            form_durasi_min, form_durasi_maks,
-            form_hook_wajib, form_hook_alt, form_do, form_dont,
-            form_larangan, form_brief_teks,
-            form_momen, form_angle, form_key_message, form_persona,
-            form_hashtags, form_tags, form_bahan,
-            form_min_followers, form_min_views, form_like_rate,
-            form_retensi, form_manual,
+            form_folder,
+            *form_static_components,
+            *form_bahan_components,
+            *form_trailing_components,
+            form_bahan_original,
         ]
         btn_save_form.click(
-            kumpulkan_form_terstruktur,
+            simpan_form_terstruktur_components,
             form_save_inputs,
             [form_summary, yaml_box],
             queue=False)
+        folder.input(
+            lambda value: gr.update(value=value),
+            [folder],
+            [form_folder],
+            queue=False,
+        )
+        form_folder.input(
+            lambda value: gr.update(value=value),
+            [form_folder],
+            [folder],
+            queue=False,
+        )
+        form_bahan_visibility = [
+            row["container"] for row in form_bahan_rows
+        ]
+        btn_tambah_bahan.click(
+            tambah_baris_bahan,
+            [form_bahan_slots, form_bahan_original],
+            [form_bahan_slots, form_bahan_original, form_bahan_status,
+             *form_bahan_visibility],
+            queue=False,
+        )
+        for row_index, row in enumerate(form_bahan_rows):
+            row["delete"].click(
+                lambda active, original, index=row_index:
+                    hapus_baris_bahan(index, active, original),
+                [form_bahan_slots, form_bahan_original],
+                [form_bahan_slots, form_bahan_original, form_bahan_status,
+                 *row["fields"], row["container"]],
+                queue=False,
+            )
         btn_add_source.click(
             tambah_link_sumber, [source_url_box], [source_url_box],
             queue=False)

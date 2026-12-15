@@ -129,10 +129,24 @@ Buka UI dengan `python3 project_app.py`, lalu buka
 `http://127.0.0.1:7860` dan gunakan accordion **Form manual campaign —
 Deskripsi, Brief, Angle, Bahan**. Form terstruktur menampilkan bagian
 **Deskripsi**, **Panduan Campaign**, **Brief Campaign**, **Angle Konten**,
-**Sumber dan Bahan Video**, **Syarat Submit**, dan **Perlu Cek Manual**.
-Isi field dan tabel bahan tanpa fetch atau unduhan, pilih folder project,
-lalu klik **Buat Project dari Form**. Tombol ini menulis `project.yaml`,
-`brief.txt`, dan `ringkasan-clippo.md`, lalu menampilkan validasi otomatis.
+**Sumber dan Bahan Video**, **Syarat Submit**, serta **Lanjutan (opsional)**.
+Isi field tanpa fetch atau unduhan. Hashtag/tag menerima pemisah baris,
+spasi, atau koma, menambahkan `#`/`@` bila belum ada, dan menghapus duplikat.
+Pada **Sumber dan Bahan Video**, gunakan dropdown berlabel manusia untuk
+peran, jenis link, dan cara pakai; centang **Wajib**, tekan **+ Tambah baris
+bahan** untuk baris baru, atau **Hapus baris** untuk menghapusnya. Isian
+utama per baris adalah label, peran, jenis link, URL/path, dan Wajib. Field
+cara pakai dan detail tambahan tersedia di **Detail bahan (opsional)**.
+
+Field produksi utama tampil di bagian atas. Bayaran, kualitas, alias,
+spark/QR, detail produk/brief/angle, dan perlu cek manual ditempatkan di
+**Lanjutan (opsional)** yang tertutup secara default; nilainya dari
+project.yaml yang dimuat tetap dipertahankan bila tidak diedit.
+
+Folder tujuan wajib diisi di dekat tombol form dan tersinkron dengan field
+**Folder project** di bagian atas. Klik **Buat Project dari Form** untuk
+menulis `project.yaml`, `brief.txt`, dan `ringkasan-clippo.md`; hasil validasi
+termasuk peringatan keras ditampilkan sebelum operator menjalankan fetch.
 
 Gunakan **Muat project.yaml ke form** untuk mengisi field dari project v2
 yang sudah ada. Setelah diedit, simpan ulang tanpa menghilangkan field lain
