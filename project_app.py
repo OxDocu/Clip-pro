@@ -955,6 +955,22 @@ def tambah_baris_bahan(active_slots, original_by_slot):
 
 def hapus_baris_bahan(index, active_slots, original_by_slot):
     active = set(active_slots or [])
+    if index not in active:
+        return (
+            sorted(active),
+            dict(original_by_slot or {}),
+            "Baris bahan tidak aktif.",
+            *[gr.update() for _ in range(KOLOM_BAHAN_FORM)],
+            gr.update(visible=index in active),
+        )
+    if len(active) <= 1:
+        return (
+            sorted(active),
+            dict(original_by_slot or {}),
+            "Minimal 1 baris bahan harus tetap ada.",
+            *[gr.update() for _ in range(KOLOM_BAHAN_FORM)],
+            gr.update(visible=True),
+        )
     active.discard(index)
     original_by_slot = dict(original_by_slot or {})
     original_by_slot.pop(str(index), None)
@@ -969,6 +985,7 @@ def hapus_baris_bahan(index, active_slots, original_by_slot):
         gr.update(value=""),
         gr.update(value=False),
         gr.update(value="Pilih cara pakai"),
+        gr.update(value=""),
         gr.update(value=""),
         gr.update(value=""),
         gr.update(value=""),
@@ -1160,12 +1177,13 @@ def muat_project_terstruktur(folder):
             "\n".join(form["perlu_cek_manual"]),
         ]
         flat_rows = [value for row in rows for value in row]
+        visible_row_count = max(1, len(form["bahan"]))
         return (
             f"Form dimuat dari project: {folder}",
-            list(range(len(form["bahan"]))),
+            list(range(visible_row_count)),
             original_by_slot,
             *static_values, *flat_rows, *trailing_values,
-            *[gr.update(visible=index < len(form["bahan"]))
+            *[gr.update(visible=index < visible_row_count)
               for index in range(MAX_BAHAN_FORM)],
         )
     except (OSError, ValueError, yaml.YAMLError, KeyError) as exc:

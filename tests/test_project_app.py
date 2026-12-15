@@ -287,13 +287,40 @@ class TestManualCampaignForm(unittest.TestCase):
         self.assertEqual(added[0], [0, 1])
         self.assertEqual(added[2], "Baris bahan 2 ditambahkan.")
         self.assertTrue(added[4]["visible"])
+        self.assertEqual(len(added), 23)
 
         removed = project_app.hapus_baris_bahan(
             0, [0, 1], {},
         )
         self.assertEqual(removed[0], [1])
         self.assertEqual(removed[3]["value"], "")
+        self.assertEqual(removed[12]["value"], "")
         self.assertFalse(removed[-1]["visible"])
+        self.assertEqual(len(removed), 14)
+
+        minimum = project_app.hapus_baris_bahan(0, [0], {})
+        self.assertEqual(minimum[0], [0])
+        self.assertTrue(minimum[-1]["visible"])
+        self.assertEqual(len(minimum), 14)
+
+        active = [0]
+        active, original, _, *visibility = project_app.tambah_baris_bahan(
+            active, {},
+        )
+        active, original, _, *fields = project_app.hapus_baris_bahan(
+            1, active, original,
+        )
+        active, original, _, *visibility = project_app.tambah_baris_bahan(
+            active, original,
+        )
+        self.assertEqual(active, [0, 1])
+        self.assertEqual(len(visibility), 20)
+
+        maximum = project_app.tambah_baris_bahan(
+            list(range(project_app.MAX_BAHAN_FORM)), {},
+        )
+        self.assertEqual(maximum[0], list(range(project_app.MAX_BAHAN_FORM)))
+        self.assertEqual(len(maximum), 23)
 
     def test_structured_load_fills_all_visible_fields(self):
         self.folder.mkdir(parents=True)
