@@ -54,6 +54,28 @@ DILARANG menggunakan AI/Opus Clip editing software.
 
         self.assertEqual(rules["produk_nama"], ["Produk Pertama", "Produk Kedua"])
 
+    def test_exact_ozzaskin_moment_line_is_split_into_nine_items(self):
+        brief = (
+            "Momen wajib: dimasukkan: kapok pacaran, tidak punya teman dekat, "
+            "laki-laki segan mendekati, masa kecil ikut ayah mendalang, "
+            "fans datang naik bus, syarat makeup, jadwal sekolah fleksibel, "
+            "lagu Negoro Angin di akhir, product shot mengikuti pembahasan Vior."
+        )
+
+        rules = brief_analyzer.analisa_pola(brief)
+
+        self.assertEqual(rules["momen_wajib"], [
+            "kapok pacaran",
+            "tidak punya teman dekat",
+            "laki-laki segan mendekati",
+            "masa kecil ikut ayah mendalang",
+            "fans datang naik bus",
+            "syarat makeup",
+            "jadwal sekolah fleksibel",
+            "lagu Negoro Angin di akhir",
+            "product shot mengikuti pembahasan Vior",
+        ])
+
 
 if __name__ == "__main__":
     unittest.main()

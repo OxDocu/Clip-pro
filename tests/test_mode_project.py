@@ -164,6 +164,32 @@ class TestSelector(ProjectFixture):
         self.assertGreater(wajib["skor"], generik["skor"])
         self.assertTrue(any("Momen wajib cocok" in a for a in wajib["alasan"]))
 
+    def test_momen_aturan_lama_satu_string_tetap_dibagi_selector(self):
+        aturan = json.loads(json.dumps(self.aturan))
+        aturan["produk_posisi"] = "akhir"
+        aturan["momen_wajib"] = [
+            "dimasukkan: kapok pacaran, tidak punya teman dekat, "
+            "laki-laki segan mendekati, masa kecil ikut ayah mendalang, "
+            "fans datang naik bus, syarat makeup, jadwal sekolah fleksibel, "
+            "lagu Negoro Angin di akhir, product shot mengikuti pembahasan Vior."
+        ]
+        frasa = sel.kata_kunci_produk(aturan)
+        angle = sel.kata_angle(aturan)
+
+        generik = sel.nilai_kandidat(
+            sel.ratakan_kata(buat_segs([
+                (0.0, 30.0, "apa kabar semuanya"),
+            ])),
+            0.0, 30.0, aturan, frasa, angle)
+        makeup = sel.nilai_kandidat(
+            sel.ratakan_kata(buat_segs([
+                (0.0, 30.0, "aku pernah kapok pacaran dan syarat makeup"),
+            ])),
+            0.0, 30.0, aturan, frasa, angle)
+
+        self.assertGreater(makeup["skor"], generik["skor"])
+        self.assertTrue(any("Momen wajib cocok" in a for a in makeup["alasan"]))
+
     def test_formatter_progress_bahan_memuat_i_n_eta_elapsed(self):
         teks = sel.format_progress_bahan(
             2, 4, "bahan.mp4", started_at=100.0, now=130.0,

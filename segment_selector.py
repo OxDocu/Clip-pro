@@ -352,14 +352,48 @@ def _token_bermakna_teks(teks: str) -> list[str]:
     ]
 
 
+def pecah_momen_wajib(item: str) -> list[str]:
+    """Defensif: normalisasi item momen lama dari aturan.json."""
+    teks = str(item or "").strip()
+    teks = re.sub(r"^[•\-\*\d\.\)\s]+", "", teks).strip()
+    for _ in range(3):
+        lama = teks
+        teks = re.sub(
+            r"^(?:pilih\s+momen\s+yang\s+nyambung|"
+            r"footage\s+wajib(?:\s+dimasukkan)?|momen\s+wajib|"
+            r"dimasukkan)\s*:?\s*",
+            "",
+            teks,
+            flags=re.IGNORECASE,
+        ).strip()
+        if teks == lama:
+            break
+
+    hasil: list[str] = []
+    for pecahan in re.split(r"\s*[;,]\s*", teks):
+        bersih = re.sub(r"^[•\-\*\d\.\)\s]+", "", pecahan).strip()
+        bersih = re.sub(r"\s*[.;,]+\s*$", "", bersih).strip()
+        if bersih:
+            hasil.append(bersih)
+    return hasil
+
+
+def pecah_daftar_momen_wajib(daftar: list) -> list[str]:
+    hasil: list[str] = []
+    for item in daftar or []:
+        for momen in pecah_momen_wajib(str(item)):
+            if momen not in hasil:
+                hasil.append(momen)
+    return hasil
+
+
 def cocokan_momen_wajib(dalam: list[dict], daftar_momen: list) -> list[str]:
     """Cari momen wajib dengan kata bermakna; tidak bergantung urutan sempurna."""
     teks = " ".join(str(w.get("word", "")) for w in dalam)
     teks_token = _token_bermakna_teks(teks)
     teks_set = set(teks_token)
     cocok: list[str] = []
-    for frasa in daftar_momen or []:
-        frasa_text = str(frasa).strip()
+    for frasa_text in pecah_daftar_momen_wajib(daftar_momen):
         frasa_token = _token_bermakna_teks(frasa_text)
         if not frasa_token:
             continue
