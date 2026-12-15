@@ -137,6 +137,11 @@ class TestProjectSchemaV2(unittest.TestCase):
             piece_exporter._peran(
                 self.folder, {"file": "Testimoni akhir.mp4"}),
             "testimoni")
+        self.assertEqual(
+            piece_exporter._peran(
+                self.folder,
+                {"file": "Hook khusus__ssstik.io_1796981933410.mp4"}),
+            "hook")
 
     def test_brief_fill_does_not_overwrite_manual_fields(self):
         data = {

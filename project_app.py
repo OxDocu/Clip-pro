@@ -689,10 +689,7 @@ def muat_project_ke_form(folder):
 
 
 def buat_project_dari_form(folder, form, existing=None):
-    folder_text = str(folder or "").strip()
-    if not folder_text:
-        raise ValueError("Folder project wajib diisi")
-    folder = Path(folder_text)
+    folder = Path(validasi_folder_project(folder))
     if existing is None and (folder / "project.yaml").exists():
         existing = yaml.safe_load(
             (folder / "project.yaml").read_text(encoding="utf-8"),
@@ -707,7 +704,18 @@ def buat_project_dari_form(folder, form, existing=None):
                        default_flow_style=False),
         encoding="utf-8",
     )
-    brief_text = str(data.get("brief", {}).get("teks") or "")
+    brief_bebas = str(data.get("brief", {}).get("teks") or "").strip()
+    brief_terstruktur = _brief_terstruktur(data)
+    if brief_bebas:
+        brief_text = brief_bebas + "\n\n" + brief_terstruktur
+    else:
+        brief_text = brief_terstruktur
+    data.setdefault("brief", {})["teks"] = brief_text
+    yaml_path.write_text(
+        yaml.safe_dump(data, allow_unicode=True, sort_keys=False,
+                       default_flow_style=False),
+        encoding="utf-8",
+    )
     brief_path.write_text(brief_text, encoding="utf-8")
     summary_path.write_text(
         _ringkasan_project_manual(data), encoding="utf-8")
@@ -729,6 +737,119 @@ def buat_project_dari_form(folder, form, existing=None):
 
 bangun_project_dari_form = bangun_project_dari_form
 simpan_project_dari_form = buat_project_dari_form
+
+
+def _daftar_teks(items):
+    if isinstance(items, str):
+        items = _baris_form(items)
+    return [str(item).strip() for item in (items or []) if str(item).strip()]
+
+
+def _brief_terstruktur(data):
+    """Susun brief dari field form agar brief.txt selalu dapat dianalisis."""
+    campaign = data.get("campaign") or {}
+    produk = data.get("produk") or {}
+    durasi = campaign.get("durasi_detik") or {}
+    hook = data.get("hook") or {}
+    aturan = data.get("aturan") or {}
+    posting = data.get("posting") or {}
+    syarat = data.get("syarat_submit") or {}
+
+    lines = [
+        "# Brief Campaign",
+        "",
+        f"Campaign: {campaign.get('nama') or data.get('nama') or '(kosong)'}",
+        f"Brand: {campaign.get('brand') or '(kosong)'}",
+        f"Kategori: {campaign.get('kategori') or '(kosong)'}",
+        f"Platform: {', '.join(campaign.get('platform') or data.get('platform') or []) or '(kosong)'}",
+        f"Bahasa: {campaign.get('bahasa') or data.get('bahasa') or 'id'}",
+        f"URL Clippo: {campaign.get('url') or '(kosong)'}",
+        "",
+        "## Produk dan durasi",
+        f"Produk: {produk.get('nama') or '(kosong)'}",
+        f"Alias produk: {', '.join(_daftar_teks(produk.get('alias'))) or '(kosong)'}",
+        f"Posisi produk: {produk.get('posisi') or 'bebas'}",
+        f"Durasi klip: {durasi.get('min') or '-'}-{durasi.get('maks') or '-'} detik",
+        f"Produk masuk maksimal: {produk.get('masuk_maks_detik') or '-'} detik",
+        f"Durasi tampil produk: {produk.get('durasi_min_detik') or '-'}-{produk.get('durasi_maks_detik') or '-'} detik",
+        f"Hard selling: {produk.get('hard_selling') or 'bebas'}",
+        f"Produk wajib tampil: {'ya' if produk.get('wajib_tampil') else 'tidak'}",
+        f"Produk wajib dibahas: {'ya' if produk.get('wajib_dibahas') else 'tidak'}",
+        "",
+        "## Hook",
+        f"Hook wajib: {hook.get('wajib_persis') or '(kosong)'}",
+        f"Hook alternatif: {', '.join(_daftar_teks(hook.get('alternatif'))) or '(kosong)'}",
+        "",
+        "## Do dan Dont",
+        f"Do: {', '.join(_daftar_teks(aturan.get('do'))) or '(kosong)'}",
+        f"Dont: {', '.join(_daftar_teks(aturan.get('dont'))) or '(kosong)'}",
+    ]
+
+    larangan_kode = []
+    for item in aturan.get("larangan") or []:
+        kode = item.get("kode") if isinstance(item, dict) else str(item)
+        if str(kode).strip():
+            larangan_kode.append(str(kode).strip())
+    lines.extend([
+        f"Larangan berkode: {', '.join(larangan_kode) or '(kosong)'}",
+        "",
+        "## Momen dan angle",
+        f"Momen wajib: {', '.join(_daftar_teks(aturan.get('momen_wajib'))) or '(kosong)'}",
+        f"Angle: {aturan.get('angle') or '(kosong)'}",
+        f"Key message: {aturan.get('key_message') or '(kosong)'}",
+        f"Persona/catatan: {aturan.get('persona_catatan') or '(kosong)'}",
+        "",
+        "## Hashtag dan tag",
+        f"Hashtag: {', '.join(_daftar_teks(posting.get('hashtags'))) or '(kosong)'}",
+        f"Tag: {', '.join(_daftar_teks(posting.get('tags'))) or '(kosong)'}",
+        "",
+        "## Bahan",
+    ])
+    for index, item in enumerate(data.get("bahan") or [], 1):
+        if not isinstance(item, dict):
+            continue
+        nama = item.get("nama") or item.get("nama_label") or "(tanpa nama)"
+        peran = item.get("peran") or "umum"
+        jenis = item.get("jenis") or "(jenis kosong)"
+        lokasi = item.get("url") or item.get("path") or ""
+        detail = f"Bahan {index}: {nama} | peran: {peran} | jenis: {jenis}"
+        if lokasi:
+            detail += f" | lokasi: {lokasi}"
+        if item.get("wajib"):
+            detail += " | wajib"
+        lines.append(detail)
+    if not (data.get("bahan") or []):
+        lines.append("Bahan: (kosong)")
+
+    lines.extend([
+        "",
+        "## Syarat submit",
+        f"Minimal followers: {syarat.get('min_followers') or '-'}",
+        f"Minimal views: {syarat.get('min_views') or '-'}",
+        f"Like rate minimal: {syarat.get('min_like_rate_persen') or '-'}%",
+        f"Retensi hari: {syarat.get('retensi_hari') or '-'}",
+    ])
+    return "\n".join(lines).strip() + "\n"
+
+
+def sinkron_folder_project(value):
+    """Satu sumber nilai untuk kedua textbox folder project."""
+    return str(value or "").strip()
+
+
+_sinkron_folder_project = sinkron_folder_project
+
+
+def js_sinkron_folder_project():
+    """Kode klien untuk menyalin textbox tanpa round-trip/race server."""
+    return "(value) => value"
+
+
+def validasi_folder_project(value):
+    folder = sinkron_folder_project(value)
+    if not folder:
+        raise ValueError("Folder project wajib diisi")
+    return folder
 
 
 def _ringkasan_project_manual(data):
@@ -2176,16 +2297,20 @@ def build_ui():
             form_save_inputs,
             [form_summary, yaml_box],
             queue=False)
+        # Sinkronisasi langsung di browser: tidak ada permintaan server lama
+        # yang dapat menimpa nilai ketikan terbaru.
         folder.input(
-            lambda value: gr.update(value=value),
-            [folder],
-            [form_folder],
+            fn=None,
+            inputs=[folder],
+            outputs=[form_folder],
+            js=js_sinkron_folder_project(),
             queue=False,
         )
         form_folder.input(
-            lambda value: gr.update(value=value),
-            [form_folder],
-            [folder],
+            fn=None,
+            inputs=[form_folder],
+            outputs=[folder],
+            js=js_sinkron_folder_project(),
             queue=False,
         )
         form_bahan_visibility = [

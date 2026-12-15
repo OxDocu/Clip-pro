@@ -92,6 +92,53 @@ class TestManualCampaignForm(unittest.TestCase):
             manifest, data)
         self.assertEqual(warnings, [])
 
+    def test_empty_free_brief_generates_structured_brief(self):
+        form = {
+            "nama_campaign": "Ozzaskin",
+            "brand": "Ozzaskin",
+            "platform": ["tiktok"],
+            "produk_nama": "Sunscreen",
+            "posisi_produk": "akhir",
+            "durasi_produk_min": 6,
+            "durasi_produk_maks": 10,
+            "durasi_min": 30,
+            "durasi_maks": 60,
+            "hook_wajib_persis": "Kulit nyaman",
+            "hook_alternatif": ["Coba Ozzaskin"],
+            "do": ["Tunjukkan produk"],
+            "dont": ["Overclaim"],
+            "larangan_kode": ["overclaim"],
+            "momen_wajib": ["Product shot"],
+            "hashtags": ["#Ozzaskin"],
+            "tags": ["@ozzaskin"],
+            "bahan": [
+                {"nama": "Hook Niken", "peran": "hook", "jenis": "drive_folder",
+                 "url": "https://drive.example/hook", "wajib": True},
+            ],
+            "min_followers": 1000,
+            "min_views": "10000",
+            "teks_brief": "",
+        }
+
+        project_app.buat_project_dari_form(self.folder, form)
+
+        brief = (self.folder / "brief.txt").read_text(encoding="utf-8")
+        self.assertGreater(len(brief.strip()), 0)
+        self.assertIn("Campaign: Ozzaskin", brief)
+        self.assertIn("Durasi klip: 30-60 detik", brief)
+        self.assertIn("Hook wajib: Kulit nyaman", brief)
+        self.assertIn("Bahan 1: Hook Niken", brief)
+
+    def test_folder_sync_preserves_full_value(self):
+        value = "projects/campaign-dengan-nama-panjang/ozzaskin"
+        self.assertEqual(project_app.sinkron_folder_project(value), value)
+        self.assertEqual(
+            project_app.js_sinkron_folder_project(),
+            "(value) => value",
+        )
+        with self.assertRaises(ValueError):
+            project_app.validasi_folder_project("   ")
+
     def test_load_edit_save_preserves_other_fields(self):
         self.folder.mkdir(parents=True)
         existing = {
