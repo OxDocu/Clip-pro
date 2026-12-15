@@ -61,6 +61,19 @@ def _peran(folder: Path, segmen: dict) -> str:
     except Exception:
         pass
 
+    # Inferensi peran dari nama hasil fetch lama/subfolder, sebelum fallback
+    # "b-roll" pada segmen lama agar Produk/General/Footage dipetakan benar.
+    sumber = sumber_teks.lower()
+    if "__produk" in sumber or "__produk__" in sumber:
+        return "produk-akhir"
+    if "__general" in sumber or ("general" in sumber and
+                                 ("zodia" in sumber or "footage" in sumber)):
+        return "isi"
+    if "footage wajib" in sumber or "footage-wajib" in sumber:
+        return "footage-wajib"
+    if "podcast" in sumber or "video panjang" in sumber:
+        return "isi"
+
     for kunci in ("peran", "role", "jenis"):
         nilai = str(segmen.get(kunci) or "").strip().lower()
         if nilai:
@@ -80,6 +93,17 @@ def _peran(folder: Path, segmen: dict) -> str:
 
     sumber = sumber_teks.lower()
     teks = sumber
+    # Inferensi nama lama/subfolder. Urutan ini penting karena nama source
+    # Zodia/Nextcloud dapat mengandung beberapa kata peran sekaligus.
+    if "__produk" in teks or "__produk__" in teks:
+        return "produk-akhir"
+    if "__general" in teks or ("general" in teks and
+                               ("zodia" in teks or "footage" in teks)):
+        return "isi"
+    if "footage wajib" in teks or "footage-wajib" in teks:
+        return "footage-wajib"
+    if "podcast" in teks or "video panjang" in teks:
+        return "isi"
     if "b-roll" in teks or "broll" in teks or "footage" in teks:
         return "b-roll"
     if "testimoni" in teks or "testimonial" in teks:

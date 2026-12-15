@@ -353,10 +353,10 @@ def _token_bermakna_teks(teks: str) -> list[str]:
 
 
 def cocokan_momen_wajib(dalam: list[dict], daftar_momen: list) -> list[str]:
-    """Cari frasa momen bermakna; kata umum/stopword tidak memberi skor."""
-    teks_token = _token_bermakna_teks(
-        " ".join(str(w.get("word", "")) for w in dalam)
-    )
+    """Cari momen wajib dengan kata bermakna; tidak bergantung urutan sempurna."""
+    teks = " ".join(str(w.get("word", "")) for w in dalam)
+    teks_token = _token_bermakna_teks(teks)
+    teks_set = set(teks_token)
     cocok: list[str] = []
     for frasa in daftar_momen or []:
         frasa_text = str(frasa).strip()
@@ -364,10 +364,14 @@ def cocokan_momen_wajib(dalam: list[dict], daftar_momen: list) -> list[str]:
         if not frasa_token:
             continue
         panjang = len(frasa_token)
-        if any(
+        exact = any(
             teks_token[i:i + panjang] == frasa_token
             for i in range(len(teks_token) - panjang + 1)
-        ):
+        )
+        irisan = teks_set.intersection(frasa_token)
+        rasio = len(irisan) / panjang
+        if exact or (panjang == 1 and rasio >= 1) or (
+                rasio >= 0.5 and len(irisan) >= 1):
             cocok.append(frasa_text)
     return cocok
 
@@ -470,16 +474,17 @@ def nilai_kandidat(kata: list[dict], mulai: float, selesai: float,
     hook_wajib = str(aturan.get("hook_wajib") or "").strip()
     teks_norm = re.sub(r"[^a-z0-9]+", " ", teks.lower()).strip()
     if hook_wajib:
-        hook_norm = re.sub(r"[^a-z0-9]+", " ", hook_wajib.lower()).strip()
+        hook_norm = re.sub(r"^\s*persis\s*:?\s*", "", hook_wajib.lower())
+        hook_norm = re.sub(r"[^a-z0-9]+", " ", hook_norm).strip()
         if hook_norm and hook_norm in teks_norm:
-            skor += 8
-            alasan.append("Hook wajib cocok persis dalam teks segmen (+8)")
+            skor += 10
+            alasan.append("Hook wajib cocok persis dalam teks segmen (+10)")
         elif hook_norm:
             kata_hook = kata_dari_frasa([hook_wajib])
             kata_teks = {_norm(w["word"]) for w in dalam}
             cocok_hook = kata_hook & kata_teks
-            if len(cocok_hook) >= 3:
-                tambah = min(4, len(cocok_hook))
+            if len(cocok_hook) >= 2:
+                tambah = min(6, 2 + len(cocok_hook))
                 skor += tambah
                 alasan.append(
                     f"Hook wajib mirip: {sorted(cocok_hook)[:6]} (+{tambah})")
@@ -488,7 +493,7 @@ def nilai_kandidat(kata: list[dict], mulai: float, selesai: float,
     frasa_momen = cocokan_momen_wajib(
         dalam, aturan.get("momen_wajib", []))
     if frasa_momen:
-        tambah = min(5, len(frasa_momen))
+        tambah = min(12, 6 + max(0, len(frasa_momen) - 1) * 3)
         skor += tambah
         alasan.append(
             f"Momen wajib cocok: {frasa_momen[:6]} (+{tambah})")
@@ -531,6 +536,17 @@ def nilai_kandidat(kata: list[dict], mulai: float, selesai: float,
             skor -= 4 * len(angka)
             alasan.append(
                 f"Angka terucap {angka} — dilarang brief (-{4 * len(angka)})")
+
+    jumlah_kata = len(re.findall(r"[a-z0-9]+", teks.lower()))
+    if jumlah_kata < 8:
+        skor -= 5
+        alasan.append(f"Transkrip pendek ({jumlah_kata} kata) (-5)")
+    kata_unik = {_norm(w["word"]) for w in dalam if _norm(w["word"])}
+    if kata_unik:
+        rasio_unik = len(kata_unik) / max(1, jumlah_kata)
+        if jumlah_kata >= 4 and rasio_unik < 0.35:
+            skor -= 6
+            alasan.append("Transkrip berulang/garbled — penalti -6")
 
     if 20 <= durasi <= 90:
         skor += 2
